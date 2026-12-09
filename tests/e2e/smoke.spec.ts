@@ -50,6 +50,7 @@ test('keyboard shortcuts focus quick-add, search, and close the drawer', async (
   await page.goto('/');
   await page.keyboard.press('n');
   await expect(page.locator('#quick-add-title')).toBeFocused();
+  await page.getByRole('heading', { name: 'All School Tasks' }).click();
   await page.keyboard.press('/');
   await expect(page.locator('#search-input')).toBeFocused();
   await page.keyboard.press('Escape');

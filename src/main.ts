@@ -1,0 +1,1019 @@
+import { getTodayISO } from './domain/dates';
+import { escapeHTML } from './domain/escape';
+import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
+import { translate } from './domain/i18n';
+import { containsLikelyStudentPii, sanitizeMember, sanitizeProject, sanitizeTask, sanitizeWorkspaceImport } from './domain/privacy';
+import { spawnNextOccurrence } from './domain/recurrence';
+import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canResetWorkspace, effectiveRole } from './domain/roles';
+import { firestoreRulesForDomain } from './domain/rules';
+import { createSeed } from './domain/seed';
+import { STORAGE_KEYS, createSafeStorage, type KeyValueStore } from './domain/storage';
+import { detachDepartment, subtaskProgress } from './domain/tasks';
+import type { Audience, ListGroupBy, ListSortBy, Locale, Member, Priority, Project, Recurrence, Role, Task, TaskStatus } from './domain/types';
+import {
+  SAMPLE_API_KEY,
+  connectFirebase,
+  emailAllowed,
+  normalizeDomain,
+  roleForNewMember,
+  sampleFirebaseConfig,
+  type CloudHandles,
+  type FirebaseConfig,
+} from './firebase/client';
+import { renderBoard, renderHeaderAuth, renderList, renderProjectNav, renderSelectOptions, renderStaffList, renderSubtasks } from './ui/render';
+
+const PROJECT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6'];
+
+interface CurrentUser {
+  uid: string;
+  name: string;
+  email: string;
+  photoURL: string;
+  role: Role;
+  isPreview: boolean;
+}
+
+const storage = createSafeStorage(browserStore());
+let clock = Date.now();
+let draggedTaskId = '';
+let cloud: CloudHandles | null = null;
+let unsubscribers: Array<() => void> = [];
+
+const state = {
+  tasks: [] as Task[],
+  projects: [] as Project[],
+  members: [] as Member[],
+  filterType: 'smart' as 'smart' | 'project' | 'assignee',
+  filterValue: 'all',
+  searchQuery: '',
+  viewMode: 'board' as 'board' | 'list',
+  listGroupBy: 'status' as ListGroupBy,
+  listSortBy: 'created' as ListSortBy,
+  activeDrawerTaskId: null as string | null,
+  selectedColor: PROJECT_COLORS[0],
+  locale: 'en' as Locale,
+  onboardingDismissed: false,
+  allowedDomain: '',
+  workspaceId: 'default-school',
+  currentUser: null as CurrentUser | null,
+  firebaseReady: false,
+  cloudConnected: false,
+  unauthorizedDomain: false,
+};
+
+function browserStore(): KeyValueStore | null {
+  try {
+    const probe = window.localStorage;
+    probe.getItem(STORAGE_KEYS.THEME);
+    return probe;
+  } catch {
+    return null;
+  }
+}
+
+function nowMs(): number {
+  clock = Math.max(Date.now(), clock + 1);
+  return clock;
+}
+
+function generateId(prefix: string): string {
+  return `${prefix}_${nowMs().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function t(key: string, vars?: Record<string, string | number>): string {
+  return translate(state.locale, key, vars);
+}
+
+function role(): Role {
+  return effectiveRole(state.currentUser?.role);
+}
+
+function $(id: string): HTMLElement | null {
+  return document.getElementById(id);
+}
+
+function persist(): void {
+  storage.set(STORAGE_KEYS.TASKS, JSON.stringify(state.tasks));
+  storage.set(STORAGE_KEYS.PROJECTS, JSON.stringify(state.projects));
+  storage.set(STORAGE_KEYS.MEMBERS, JSON.stringify(state.members));
+}
+
+function loadLocal(): void {
+  state.allowedDomain = storage.get(STORAGE_KEYS.ALLOWED_DOMAIN, '') || '';
+  state.workspaceId = storage.get(STORAGE_KEYS.WORKSPACE_ID, 'default-school') || 'default-school';
+  state.locale = storage.get(STORAGE_KEYS.LOCALE, 'en') === 'es' ? 'es' : 'en';
+  state.onboardingDismissed = storage.get(STORAGE_KEYS.ONBOARDING, '') === '1';
+  const savedView = storage.get(STORAGE_KEYS.VIEW_MODE, 'board');
+  state.viewMode = savedView === 'list' ? 'list' : 'board';
+  try {
+    const projects = JSON.parse(storage.get(STORAGE_KEYS.PROJECTS, 'null') || 'null');
+    const members = JSON.parse(storage.get(STORAGE_KEYS.MEMBERS, 'null') || 'null');
+    const tasks = JSON.parse(storage.get(STORAGE_KEYS.TASKS, 'null') || 'null');
+    const cleanProjects = Array.isArray(projects) ? projects.flatMap((item) => {
+      const project = sanitizeProject(item);
+      return project ? [project] : [];
+    }) : [];
+    if (cleanProjects.length > 0) {
+      state.projects = cleanProjects;
+      state.members = Array.isArray(members) ? members.flatMap((item) => {
+        const member = sanitizeMember(item);
+        return member ? [member] : [];
+      }) : [];
+      state.tasks = Array.isArray(tasks) ? tasks.flatMap((item) => {
+        const task = sanitizeTask(item);
+        return task ? [task] : [];
+      }) : [];
+      return;
+    }
+  } catch (error) {
+    console.warn('Saved workspace could not be read. Loading the sample school.', error);
+  }
+  const seed = createSeed(getTodayISO());
+  state.projects = seed.projects;
+  state.members = seed.members;
+  state.tasks = seed.tasks;
+  persist();
+}
+
+function initTheme(): void {
+  const saved = storage.get(STORAGE_KEYS.THEME, null);
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = saved ? saved === 'dark' : prefersDark;
+  document.documentElement.classList.toggle('dark', dark);
+}
+
+function showToast(message: string): void {
+  const container = $('toast-container');
+  if (!container) return;
+  const toast = document.createElement('div');
+  toast.className = 'rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white';
+  toast.textContent = message;
+  container.appendChild(toast);
+  window.setTimeout(() => toast.remove(), 3200);
+}
+
+function openModal(id: string): void {
+  const modal = $(id);
+  if (!modal) return;
+  modal.removeAttribute('hidden');
+  const focusable = modal.querySelector<HTMLElement>('input, select, textarea, button');
+  focusable?.focus();
+}
+
+function closeModal(id: string): void {
+  $(id)?.setAttribute('hidden', '');
+}
+
+function setSidebar(open: boolean): void {
+  $('sidebar')?.classList.toggle('is-open', open);
+  $('sidebar-backdrop')?.classList.toggle('hidden', !open);
+}
+
+function viewTitle(): string {
+  if (state.filterType === 'smart') {
+    const keys: Record<string, string> = {
+      my: 'view.myAssigned',
+      all: 'view.allSchool',
+      today: 'view.dueToday',
+      upcoming: 'view.upcoming',
+      high: 'view.high',
+    };
+    return t(keys[state.filterValue] || 'view.allSchool');
+  }
+  if (state.filterType === 'project') {
+    return state.projects.find((project) => project.id === state.filterValue)?.name || t('view.departmentFallback');
+  }
+  const member = state.members.find((item) => item.uid === state.filterValue);
+  return member ? t('view.personTasks', { name: member.name }) : t('nav.staff');
+}
+
+function filteredTasks(): Task[] {
+  return getFilteredTasks({
+    tasks: state.tasks,
+    projects: state.projects,
+    members: state.members,
+    filterType: state.filterType,
+    filterValue: state.filterValue,
+    searchQuery: state.searchQuery,
+    currentUserUid: state.currentUser?.uid ?? null,
+    todayISO: getTodayISO(),
+    role: role(),
+  });
+}
+
+function applyI18n(): void {
+  document.documentElement.lang = state.locale === 'es' ? 'es' : 'en';
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((element) => {
+    const key = element.dataset.i18n;
+    if (key) element.textContent = t(key);
+  });
+  document.querySelectorAll<HTMLElement>('[data-i18n-placeholder]').forEach((element) => {
+    const key = element.dataset.i18nPlaceholder;
+    if (key) (element as HTMLInputElement).placeholder = t(key);
+  });
+  document.querySelectorAll<HTMLElement>('[data-i18n-label]').forEach((element) => {
+    const key = element.dataset.i18nLabel;
+    if (key) element.setAttribute('aria-label', t(key));
+  });
+  const lang = $('lang-toggle');
+  if (lang) lang.textContent = state.locale === 'es' ? t('lang.switchToEnglish') : t('lang.switchToSpanish');
+  document.querySelectorAll<HTMLElement>('[data-requires]').forEach((element) => {
+    const need = element.dataset.requires;
+    const allowed = need === 'admin' ? canResetWorkspace(role()) : need === 'staff' ? canEditTasks(role()) : true;
+    element.toggleAttribute('hidden', !allowed);
+  });
+}
+
+function updateSyncIndicators(): void {
+  const previewSelect = document.getElementById('preview-staff-select') as HTMLSelectElement | null;
+  const domainCard = $('auth-domain-helper-card');
+  const domainTitle = $('auth-domain-helper-title');
+  const topLabel = $('topbar-sync-label');
+  const sideTitle = $('sidebar-sync-title');
+  const sideSub = $('sidebar-sync-subtitle');
+  const heading = $('modal-status-heading');
+  const desc = $('modal-status-desc');
+  const userRow = $('modal-user-id-row');
+  const userVal = $('modal-user-id-val');
+  const pushBtn = $('push-local-cloud-btn');
+  const host = $('detected-origin-host');
+  const rules = $('firestore-rules-code');
+  if (host) host.textContent = window.location.hostname || 'localhost';
+  if (state.cloudConnected) {
+    if (topLabel) topLabel.textContent = t('sync.cloud');
+    if (sideTitle) sideTitle.textContent = state.workspaceId;
+    if (sideSub) sideSub.textContent = t('sync.cloud');
+    if (heading) heading.textContent = t('sync.cloud');
+  } else if (state.firebaseReady) {
+    if (topLabel) topLabel.textContent = t('sync.ready');
+    if (sideTitle) sideTitle.textContent = t('sync.ready');
+    if (heading) heading.textContent = t('sync.ready');
+  } else {
+    if (topLabel) topLabel.textContent = t('sync.demo');
+    if (sideTitle) sideTitle.textContent = t('sync.localTitle');
+    if (sideSub) sideSub.textContent = t('sync.localSubtitle');
+    if (heading) heading.textContent = t('sync.localTitle');
+    if (desc) desc.textContent = t('onboarding.body');
+  }
+  if (userRow && userVal) {
+    if (state.currentUser) {
+      userRow.classList.remove('hidden');
+      userVal.textContent = `${state.currentUser.name} (${state.currentUser.email})`;
+    } else {
+      userRow.classList.add('hidden');
+    }
+  }
+  pushBtn?.toggleAttribute('hidden', !state.cloudConnected);
+  if (previewSelect) {
+    const current = previewSelect.value;
+    previewSelect.innerHTML = renderSelectOptions(state.members.map((member) => ({ value: member.uid, label: member.name })), current || state.members[0]?.uid || '');
+  }
+  if (domainCard && domainTitle) {
+    domainTitle.textContent = state.unauthorizedDomain ? 'This address is not allowed in Firebase yet' : t('sync.heading');
+  }
+  if (rules) rules.textContent = firestoreRulesForDomain(state.allowedDomain || 'yourschool.org');
+}
+
+function renderQuickAdd(): void {
+  const projectSelect = document.getElementById('quick-add-project') as HTMLSelectElement | null;
+  const assigneeSelect = document.getElementById('quick-add-assignee') as HTMLSelectElement | null;
+  if (projectSelect) {
+    const current = state.filterType === 'project' ? state.filterValue : projectSelect.value;
+    projectSelect.innerHTML = renderSelectOptions(state.projects.map((project) => ({ value: project.id, label: project.name })), current);
+  }
+  if (assigneeSelect) {
+    const preferred = assigneeSelect.value || (state.currentUser ? state.currentUser.uid : '');
+    assigneeSelect.innerHTML = renderSelectOptions([
+      { value: '', label: t('field.unassigned') },
+      ...state.members.map((member) => ({ value: member.uid, label: member.name })),
+    ], preferred);
+  }
+}
+
+function renderWorkspace(): void {
+  const tasks = sortTasks(filteredTasks(), state.listSortBy);
+  const title = $('current-view-title');
+  const badge = $('current-view-badge');
+  if (title) title.textContent = viewTitle();
+  if (badge) badge.textContent = t('task.count', { count: tasks.length });
+  const board = state.viewMode === 'board';
+  $('list-controls-bar')?.classList.toggle('hidden', board);
+  const container = $('workspace-container');
+  if (!container) return;
+  if (board) {
+    container.innerHTML = renderBoard(tasks, state.projects, state.members, getTodayISO(), state.locale, t);
+  } else {
+    const groups = groupTasks(tasks, state.listGroupBy, state.projects, state.members);
+    container.innerHTML = renderList(groups, state.projects, state.members, getTodayISO(), state.locale, state.listGroupBy, t);
+  }
+}
+
+function renderChrome(): void {
+  applyI18n();
+  const counts: Record<string, number> = {
+    my: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'my', searchQuery: '' }).length,
+    all: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'all', searchQuery: '' }).length,
+    today: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'today', searchQuery: '' }).length,
+    upcoming: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'upcoming', searchQuery: '' }).length,
+    high: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'high', searchQuery: '' }).length,
+  };
+  Object.entries(counts).forEach(([key, count]) => {
+    const el = $(`count-${key}`);
+    if (el) el.textContent = String(count);
+  });
+  const projectNav = $('projects-nav');
+  if (projectNav) {
+    projectNav.innerHTML = renderProjectNav(
+      state.projects,
+      visibleForCounts(),
+      state.filterType === 'project' ? state.filterValue : '',
+      canDeleteDepartment(role()),
+      t,
+    );
+  }
+  const staff = $('staff-directory-list');
+  if (staff) {
+    staff.innerHTML = renderStaffList(state.members, visibleForCounts(), state.filterType === 'assignee' ? state.filterValue : '');
+  }
+  const staffBadge = $('staff-count-badge');
+  if (staffBadge) staffBadge.textContent = t('staff.count', { count: state.members.length });
+  const header = $('header-auth-container');
+  if (header) {
+    header.innerHTML = renderHeaderAuth(state.currentUser?.name || '', state.currentUser ? t(`role.${state.currentUser.role}`) : '', t);
+  }
+  const banner = $('onboarding-banner');
+  banner?.toggleAttribute('hidden', state.onboardingDismissed);
+  renderQuickAdd();
+  renderWorkspace();
+  updateSyncIndicators();
+  if (state.activeDrawerTaskId) refreshSubtasks();
+}
+
+function filterBase() {
+  return {
+    tasks: state.tasks,
+    projects: state.projects,
+    members: state.members,
+    filterType: state.filterType,
+    filterValue: state.filterValue,
+    searchQuery: state.searchQuery,
+    currentUserUid: state.currentUser?.uid ?? null,
+    todayISO: getTodayISO(),
+    role: role(),
+  };
+}
+
+function visibleForCounts(): Task[] {
+  return getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'all', searchQuery: '' });
+}
+
+function activeTask(): Task | undefined {
+  return state.tasks.find((task) => task.id === state.activeDrawerTaskId);
+}
+
+function populateDrawer(task: Task): void {
+  const title = document.getElementById('drawer-title') as HTMLInputElement | null;
+  const project = document.getElementById('drawer-project') as HTMLSelectElement | null;
+  const assignee = document.getElementById('drawer-assignee') as HTMLSelectElement | null;
+  const status = document.getElementById('drawer-status') as HTMLSelectElement | null;
+  const priority = document.getElementById('drawer-priority') as HTMLSelectElement | null;
+  const due = document.getElementById('drawer-due') as HTMLInputElement | null;
+  const tags = document.getElementById('drawer-tags') as HTMLInputElement | null;
+  const notes = document.getElementById('drawer-notes') as HTMLTextAreaElement | null;
+  const recurrence = document.getElementById('drawer-recurrence') as HTMLSelectElement | null;
+  const audience = document.getElementById('drawer-audience') as HTMLSelectElement | null;
+  if (title) title.value = task.title;
+  if (project) {
+    project.innerHTML = renderSelectOptions([
+      { value: '', label: t('field.noDepartment') },
+      ...state.projects.map((item) => ({ value: item.id, label: item.name })),
+    ], task.projectId || '');
+  }
+  if (assignee) {
+    assignee.innerHTML = renderSelectOptions([
+      { value: '', label: t('field.unassigned') },
+      ...state.members.map((item) => ({ value: item.uid, label: item.name })),
+    ], task.assigneeUid || '');
+  }
+  if (status) status.value = task.status;
+  if (priority) priority.value = task.priority;
+  if (due) due.value = task.dueDate || '';
+  if (tags) tags.value = task.tags.join(', ');
+  if (notes) notes.value = task.notes;
+  if (recurrence) recurrence.value = task.recurrence;
+  if (audience) audience.value = task.audience;
+  const created = $('drawer-created-at');
+  if (created) {
+    const date = new Date(task.createdAt).toLocaleDateString(state.locale === 'es' ? 'es' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    created.textContent = t('drawer.created', { date });
+  }
+  const complete = $('drawer-complete-text');
+  if (complete) complete.textContent = task.status === 'done' ? t('action.completed') : t('action.markComplete');
+  const editable = canEditTasks(role());
+  document.querySelectorAll<HTMLElement>('#drawer-body input, #drawer-body select, #drawer-body textarea, #subtask-form button, #drawer-complete-btn').forEach((element) => {
+    (element as HTMLInputElement).disabled = !editable && element.id !== 'drawer-title' ? !editable : !editable;
+  });
+  refreshSubtasks();
+  updatePiiWarning();
+}
+
+function refreshSubtasks(): void {
+  const task = activeTask();
+  const list = $('drawer-subtasks-list');
+  const progress = $('drawer-subtask-progress');
+  const bar = $('drawer-subtask-bar');
+  if (!task || !list || !progress || !bar) return;
+  const stats = subtaskProgress(task.subtasks);
+  list.innerHTML = renderSubtasks(task, t);
+  progress.textContent = `${stats.done}/${stats.total}`;
+  bar.style.width = `${stats.percent}%`;
+}
+
+function updatePiiWarning(): void {
+  const warning = $('pii-warning');
+  const notes = (document.getElementById('drawer-notes') as HTMLTextAreaElement | null)?.value || '';
+  const title = (document.getElementById('drawer-title') as HTMLInputElement | null)?.value || '';
+  warning?.toggleAttribute('hidden', !containsLikelyStudentPii(`${title}\n${notes}`));
+}
+
+function saveDrawer(): void {
+  const task = activeTask();
+  if (!task || !canEditTasks(role())) return;
+  const title = (document.getElementById('drawer-title') as HTMLInputElement | null)?.value.trim() || '';
+  if (title) task.title = title;
+  task.projectId = (document.getElementById('drawer-project') as HTMLSelectElement | null)?.value || '';
+  task.assigneeUid = (document.getElementById('drawer-assignee') as HTMLSelectElement | null)?.value || '';
+  task.status = ((document.getElementById('drawer-status') as HTMLSelectElement | null)?.value || task.status) as TaskStatus;
+  task.priority = ((document.getElementById('drawer-priority') as HTMLSelectElement | null)?.value || task.priority) as Priority;
+  task.dueDate = (document.getElementById('drawer-due') as HTMLInputElement | null)?.value || '';
+  task.recurrence = ((document.getElementById('drawer-recurrence') as HTMLSelectElement | null)?.value || 'none') as Recurrence;
+  task.audience = ((document.getElementById('drawer-audience') as HTMLSelectElement | null)?.value || 'staff') as Audience;
+  task.tags = ((document.getElementById('drawer-tags') as HTMLInputElement | null)?.value || '').split(',').map((tag) => tag.trim()).filter(Boolean);
+  task.notes = (document.getElementById('drawer-notes') as HTMLTextAreaElement | null)?.value || '';
+  task.updatedBy = state.currentUser?.name || 'Local Staff';
+  persist();
+  updatePiiWarning();
+  renderWorkspace();
+  void syncTask(task);
+}
+
+function openDrawer(taskId: string): void {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  state.activeDrawerTaskId = taskId;
+  populateDrawer(task);
+  $('drawer-backdrop')?.removeAttribute('hidden');
+  const drawer = $('task-drawer');
+  drawer?.removeAttribute('hidden');
+  $('drawer-body') && (($('drawer-body') as HTMLElement).scrollTop = 0);
+}
+
+function closeDrawer(): void {
+  state.activeDrawerTaskId = null;
+  $('drawer-backdrop')?.setAttribute('hidden', '');
+  $('task-drawer')?.setAttribute('hidden', '');
+}
+
+async function syncTask(task: Task): Promise<void> {
+  persist();
+  if (!cloud || !state.cloudConnected) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; setDoc: Function };
+    await sdk.setDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'tasks', task.id), task, { merge: true });
+  } catch (error) {
+    console.warn('Could not save this task to Firestore.', error);
+  }
+}
+
+function setTaskStatus(task: Task, status: TaskStatus): void {
+  if (!canEditTasks(role())) return;
+  if (task.status !== 'done' && status === 'done' && task.recurrence !== 'none') {
+    task.status = 'done';
+    const next = spawnNextOccurrence(task, getTodayISO(), generateId('task'), nowMs());
+    if (next) {
+      next.updatedBy = state.currentUser?.name || 'Local Staff';
+      state.tasks.push(next);
+      void syncTask(next);
+    }
+  } else {
+    task.status = status;
+  }
+  task.updatedBy = state.currentUser?.name || 'Local Staff';
+  persist();
+  void syncTask(task);
+  if (state.activeDrawerTaskId === task.id) populateDrawer(task);
+  renderChrome();
+}
+
+function handleQuickAdd(event: Event): void {
+  event.preventDefault();
+  if (!canEditTasks(role())) return;
+  const titleInput = document.getElementById('quick-add-title') as HTMLInputElement | null;
+  const title = titleInput?.value.trim() || '';
+  if (!title) return;
+  const task: Task = {
+    id: generateId('task'),
+    title,
+    status: 'todo',
+    priority: ((document.getElementById('quick-add-priority') as HTMLSelectElement | null)?.value || 'medium') as Priority,
+    projectId: (document.getElementById('quick-add-project') as HTMLSelectElement | null)?.value || '',
+    assigneeUid: (document.getElementById('quick-add-assignee') as HTMLSelectElement | null)?.value || '',
+    dueDate: (document.getElementById('quick-add-due') as HTMLInputElement | null)?.value || '',
+    tags: [],
+    notes: '',
+    subtasks: [],
+    createdAt: nowMs(),
+    updatedBy: state.currentUser?.name || 'Local Staff',
+    recurrence: 'none',
+    audience: 'staff',
+    createdByUid: state.currentUser?.uid || '',
+  };
+  state.tasks.push(task);
+  if (titleInput) titleInput.value = '';
+  persist();
+  void syncTask(task);
+  renderChrome();
+}
+
+function createDepartment(event: Event): void {
+  event.preventDefault();
+  if (!canCreateDepartment(role())) return;
+  const input = document.getElementById('project-name-input') as HTMLInputElement | null;
+  const name = input?.value.trim() || '';
+  if (!name) return;
+  const project: Project = { id: generateId('dept'), name, color: state.selectedColor };
+  state.projects.push(project);
+  persist();
+  closeModal('new-project-modal');
+  state.filterType = 'project';
+  state.filterValue = project.id;
+  renderChrome();
+  showToast(name);
+}
+
+async function deleteDepartment(projectId: string): Promise<void> {
+  if (!canDeleteDepartment(role())) return;
+  state.projects = state.projects.filter((project) => project.id !== projectId);
+  state.tasks = detachDepartment(state.tasks, projectId);
+  if (state.filterType === 'project' && state.filterValue === projectId) {
+    state.filterType = 'smart';
+    state.filterValue = 'all';
+  }
+  persist();
+  if (cloud && state.cloudConnected) {
+    try {
+      const sdk = cloud.sdk as unknown as { doc: Function; deleteDoc: Function };
+      await sdk.deleteDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'projects', projectId));
+    } catch (error) {
+      console.warn('Could not delete the department from Firestore.', error);
+    }
+  }
+  renderChrome();
+}
+
+function deleteActiveTask(): void {
+  const task = activeTask();
+  if (!task || !canDeleteTask(role())) return;
+  state.tasks = state.tasks.filter((item) => item.id !== task.id);
+  persist();
+  closeDrawer();
+  renderChrome();
+}
+
+function addSubtask(event: Event): void {
+  event.preventDefault();
+  const task = activeTask();
+  if (!task || !canEditTasks(role())) return;
+  const input = document.getElementById('new-subtask-input') as HTMLInputElement | null;
+  const title = input?.value.trim() || '';
+  if (!title) return;
+  task.subtasks.push({ id: generateId('st'), title, done: false });
+  if (input) input.value = '';
+  persist();
+  refreshSubtasks();
+  renderWorkspace();
+}
+
+function toggleSubtask(subtaskId: string): void {
+  const task = activeTask();
+  if (!task || !canEditTasks(role())) return;
+  const subtask = task.subtasks.find((item) => item.id === subtaskId);
+  if (!subtask) return;
+  subtask.done = !subtask.done;
+  persist();
+  refreshSubtasks();
+  renderWorkspace();
+}
+
+function deleteSubtask(subtaskId: string): void {
+  const task = activeTask();
+  if (!task || !canEditTasks(role())) return;
+  task.subtasks = task.subtasks.filter((item) => item.id !== subtaskId);
+  persist();
+  refreshSubtasks();
+  renderWorkspace();
+}
+
+function exportJson(): void {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    workspaceId: state.workspaceId,
+    projects: state.projects,
+    members: state.members,
+    tasks: state.tasks,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `taskflow-school-backup-${getTodayISO()}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function importJson(event: Event): void {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = sanitizeWorkspaceImport(JSON.parse(String(reader.result)));
+      state.projects = data.projects;
+      state.members = data.members;
+      state.tasks = data.tasks;
+      persist();
+      closeDrawer();
+      renderChrome();
+      showToast(t('action.importJson'));
+    } catch {
+      showToast(t('pii.warning'));
+    }
+  };
+  reader.readAsText(file);
+  (event.target as HTMLInputElement).value = '';
+}
+
+function readFirebaseForm(): { domain: string; workspaceId: string; config: FirebaseConfig | null } | null {
+  const domain = normalizeDomain((document.getElementById('allowed-domain-input') as HTMLInputElement | null)?.value || '');
+  const workspaceId = ((document.getElementById('workspace-id-input') as HTMLInputElement | null)?.value || '').trim() || 'default-school';
+  const raw = (document.getElementById('firebase-config-input') as HTMLTextAreaElement | null)?.value.trim() || '';
+  if (!raw) return { domain, workspaceId, config: null };
+  try {
+    const parsed = JSON.parse(raw) as FirebaseConfig;
+    if (!parsed.apiKey || !parsed.projectId) {
+      showToast('Config JSON must include apiKey and projectId.');
+      return null;
+    }
+    if (parsed.apiKey === SAMPLE_API_KEY) {
+      showToast('Replace the sample template with the config from your Firebase project.');
+      return null;
+    }
+    return { domain, workspaceId, config: parsed };
+  } catch {
+    showToast('That Firebase config is not valid JSON.');
+    return null;
+  }
+}
+
+async function saveFirebase(signIn: boolean): Promise<void> {
+  const form = readFirebaseForm();
+  if (!form) return;
+  state.allowedDomain = form.domain;
+  state.workspaceId = form.workspaceId;
+  storage.set(STORAGE_KEYS.ALLOWED_DOMAIN, form.domain);
+  storage.set(STORAGE_KEYS.WORKSPACE_ID, form.workspaceId);
+  if (form.config) storage.set(STORAGE_KEYS.CUSTOM_FB_CONFIG, JSON.stringify(form.config));
+  else storage.remove(STORAGE_KEYS.CUSTOM_FB_CONFIG);
+  await initFirebase(signIn);
+  if (!signIn) showToast(t('action.saveSettings'));
+}
+
+async function initFirebase(promptSignIn: boolean): Promise<void> {
+  const raw = storage.get(STORAGE_KEYS.CUSTOM_FB_CONFIG, null);
+  if (!raw) {
+    state.firebaseReady = false;
+    state.cloudConnected = false;
+    updateSyncIndicators();
+    return;
+  }
+  let config: FirebaseConfig;
+  try {
+    config = JSON.parse(raw) as FirebaseConfig;
+  } catch {
+    return;
+  }
+  if (!config.apiKey || !config.projectId || config.apiKey === SAMPLE_API_KEY) return;
+  cloud = await connectFirebase(config);
+  if (!cloud) {
+    showToast('Offline mode: Firebase could not be reached. Changes stay on this computer.');
+    return;
+  }
+  state.firebaseReady = true;
+  const sdk = cloud.sdk as unknown as {
+    onAuthStateChanged: Function;
+    signInWithPopup: Function;
+    GoogleAuthProvider: new () => { setCustomParameters: (params: Record<string, string>) => void };
+    signOut: Function;
+  };
+  sdk.onAuthStateChanged(cloud.auth, async (user: { uid: string; email?: string; displayName?: string; photoURL?: string } | null) => {
+    if (!user) {
+      if (!state.currentUser?.isPreview) state.currentUser = null;
+      state.cloudConnected = false;
+      renderChrome();
+      return;
+    }
+    const email = (user.email || '').toLowerCase();
+    if (!emailAllowed(email, state.allowedDomain)) {
+      await sdk.signOut(cloud?.auth);
+      showToast(`Only @${state.allowedDomain} accounts can sign in.`);
+      return;
+    }
+    state.currentUser = {
+      uid: user.uid,
+      name: user.displayName || email.split('@')[0] || 'Staff',
+      email,
+      photoURL: user.photoURL || '',
+      role: 'teacher',
+      isPreview: false,
+    };
+    state.cloudConnected = true;
+    await ensureCloudMember();
+    renderChrome();
+  });
+  updateSyncIndicators();
+  if (promptSignIn) await signInWithGoogle();
+}
+
+async function ensureCloudMember(): Promise<void> {
+  if (!cloud || !state.currentUser || state.currentUser.isPreview) return;
+  const sdk = cloud.sdk as unknown as { doc: Function; getDoc: Function; setDoc: Function };
+  const settingsRef = sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'settings', 'config');
+  const settingsSnap = await sdk.getDoc(settingsRef);
+  if (!settingsSnap.exists()) {
+    await sdk.setDoc(settingsRef, { adminUids: [state.currentUser.uid] });
+  }
+  const adminUids = ((await sdk.getDoc(settingsRef)).data()?.adminUids || []) as string[];
+  const memberRef = sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', state.currentUser.uid);
+  const memberSnap = await sdk.getDoc(memberRef);
+  const role = memberSnap.exists() ? (memberSnap.data().role as Role) : roleForNewMember(state.currentUser.uid, adminUids);
+  const member: Member = {
+    uid: state.currentUser.uid,
+    name: state.currentUser.name,
+    email: state.currentUser.email,
+    photoURL: state.currentUser.photoURL,
+    role,
+  };
+  if (memberSnap.exists()) {
+    await sdk.setDoc(memberRef, { ...member, role: memberSnap.data().role }, { merge: true });
+    state.currentUser.role = memberSnap.data().role as Role;
+  } else {
+    await sdk.setDoc(memberRef, member);
+    state.currentUser.role = role;
+  }
+  const idx = state.members.findIndex((item) => item.uid === member.uid);
+  const stored = { ...member, role: state.currentUser.role };
+  if (idx >= 0) state.members[idx] = stored;
+  else state.members.push(stored);
+  persist();
+}
+
+async function signInWithGoogle(): Promise<void> {
+  if (!cloud || !state.firebaseReady) {
+    openSync();
+    showToast('Paste your Firebase config before using Google sign-in.');
+    return;
+  }
+  if (window.location.protocol === 'file:' || !window.location.hostname) {
+    state.unauthorizedDomain = true;
+    openSync();
+    showToast('Open the site from Firebase Hosting or from npm run dev. A file on the desktop cannot use Google sign-in.');
+    return;
+  }
+  const sdk = cloud.sdk as unknown as {
+    GoogleAuthProvider: new () => { setCustomParameters: (params: Record<string, string>) => void };
+    signInWithPopup: Function;
+    signOut: Function;
+  };
+  const provider = new sdk.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account', ...(state.allowedDomain ? { hd: state.allowedDomain } : {}) });
+  try {
+    const result = await sdk.signInWithPopup(cloud.auth, provider);
+    const email = String(result?.user?.email || '').toLowerCase();
+    if (!emailAllowed(email, state.allowedDomain)) {
+      await sdk.signOut(cloud.auth);
+      showToast(`Only @${state.allowedDomain} accounts can sign in.`);
+      return;
+    }
+    state.unauthorizedDomain = false;
+    closeModal('sync-modal');
+  } catch (error) {
+    const code = (error as { code?: string }).code || '';
+    if (code === 'auth/unauthorized-domain') {
+      state.unauthorizedDomain = true;
+      openSync();
+      showToast('Add this website address to Firebase Authorized domains.');
+      return;
+    }
+    if (code !== 'auth/popup-closed-by-user') console.warn('Google sign-in did not finish.', error);
+  }
+}
+
+function openSync(): void {
+  const domain = document.getElementById('allowed-domain-input') as HTMLInputElement | null;
+  const workspace = document.getElementById('workspace-id-input') as HTMLInputElement | null;
+  const config = document.getElementById('firebase-config-input') as HTMLTextAreaElement | null;
+  if (domain) domain.value = state.allowedDomain;
+  if (workspace) workspace.value = state.workspaceId;
+  const saved = storage.get(STORAGE_KEYS.CUSTOM_FB_CONFIG, null);
+  if (config && saved) config.value = saved;
+  updateSyncIndicators();
+  openModal('sync-modal');
+}
+
+function previewSignIn(): void {
+  const select = document.getElementById('preview-staff-select') as HTMLSelectElement | null;
+  const member = state.members.find((item) => item.uid === select?.value) || state.members[0];
+  if (!member) return;
+  state.currentUser = { ...member, isPreview: true };
+  if (member.role === 'parent') state.viewMode = 'list';
+  closeModal('sync-modal');
+  renderChrome();
+}
+
+function signOut(): void {
+  state.currentUser = null;
+  state.cloudConnected = false;
+  if (cloud) {
+    const signOutFn = cloud.sdk.signOut as ((auth: unknown) => Promise<void>) | undefined;
+    void signOutFn?.(cloud.auth);
+  }
+  renderChrome();
+}
+
+function resetDemo(): void {
+  if (!canResetWorkspace(role())) return;
+  storage.remove(STORAGE_KEYS.CUSTOM_FB_CONFIG);
+  storage.remove(STORAGE_KEYS.ALLOWED_DOMAIN);
+  storage.remove(STORAGE_KEYS.WORKSPACE_ID);
+  state.allowedDomain = '';
+  state.workspaceId = 'default-school';
+  state.firebaseReady = false;
+  state.cloudConnected = false;
+  state.currentUser = null;
+  unsubscribers.forEach((stop) => stop());
+  unsubscribers = [];
+  cloud = null;
+  const config = document.getElementById('firebase-config-input') as HTMLTextAreaElement | null;
+  if (config) config.value = '';
+  renderChrome();
+}
+
+function openProjectModal(): void {
+  if (!canCreateDepartment(role())) return;
+  state.selectedColor = PROJECT_COLORS[0];
+  const picker = $('project-color-picker');
+  if (picker) {
+    picker.innerHTML = PROJECT_COLORS.map((color) => `<button type="button" data-action="select-color" data-color="${color}" class="min-h-11 min-w-11 rounded-full border border-slate-400" style="background-color: ${color}" aria-label="${escapeHTML(color)}"></button>`).join('');
+  }
+  const input = document.getElementById('project-name-input') as HTMLInputElement | null;
+  if (input) input.value = '';
+  openModal('new-project-modal');
+}
+
+function onClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  const control = target?.closest<HTMLElement>('[data-action]');
+  if (!control) return;
+  const action = control.dataset.action;
+  const taskId = control.dataset.taskId || control.closest<HTMLElement>('[data-task-id]')?.dataset.taskId || '';
+  if (action === 'toggle-theme') {
+    const dark = document.documentElement.classList.toggle('dark');
+    storage.set(STORAGE_KEYS.THEME, dark ? 'dark' : 'light');
+  } else if (action === 'open-sidebar') setSidebar(true);
+  else if (action === 'close-sidebar') setSidebar(false);
+  else if (action === 'select-filter') {
+    state.filterType = (control.dataset.filterType as 'smart' | 'project' | 'assignee') || 'smart';
+    state.filterValue = control.dataset.filterValue || 'all';
+    if (window.innerWidth < 1024) setSidebar(false);
+    renderChrome();
+  } else if (action === 'open-project-modal') openProjectModal();
+  else if (action === 'close-project-modal') closeModal('new-project-modal');
+  else if (action === 'delete-project' && control.dataset.projectId) {
+    event.stopPropagation();
+    void deleteDepartment(control.dataset.projectId);
+  } else if (action === 'select-color' && control.dataset.color) state.selectedColor = control.dataset.color;
+  else if (action === 'open-sync') openSync();
+  else if (action === 'close-sync') closeModal('sync-modal');
+  else if (action === 'preview-sign-in') previewSignIn();
+  else if (action === 'sign-out') signOut();
+  else if (action === 'export-json') exportJson();
+  else if (action === 'toggle-lang') {
+    state.locale = state.locale === 'es' ? 'en' : 'es';
+    storage.set(STORAGE_KEYS.LOCALE, state.locale);
+    renderChrome();
+  } else if (action === 'dismiss-onboarding') {
+    state.onboardingDismissed = true;
+    storage.set(STORAGE_KEYS.ONBOARDING, '1');
+    $('onboarding-banner')?.setAttribute('hidden', '');
+  } else if (action === 'set-view') {
+    state.viewMode = control.dataset.view === 'list' ? 'list' : 'board';
+    storage.set(STORAGE_KEYS.VIEW_MODE, state.viewMode);
+    renderChrome();
+  } else if (action === 'set-group') {
+    state.listGroupBy = (control.dataset.group as ListGroupBy) || 'status';
+    renderWorkspace();
+  } else if (action === 'open-task' && taskId) openDrawer(taskId);
+  else if (action === 'toggle-task' && taskId) {
+    const task = state.tasks.find((item) => item.id === taskId);
+    if (task) setTaskStatus(task, task.status === 'done' ? 'todo' : 'done');
+  } else if (action === 'close-drawer') closeDrawer();
+  else if (action === 'delete-task') deleteActiveTask();
+  else if (action === 'toggle-complete-drawer') {
+    const task = activeTask();
+    if (task) setTaskStatus(task, task.status === 'done' ? 'todo' : 'done');
+  } else if (action === 'toggle-subtask' && control.dataset.subtaskId) toggleSubtask(control.dataset.subtaskId);
+  else if (action === 'delete-subtask' && control.dataset.subtaskId) deleteSubtask(control.dataset.subtaskId);
+  else if (action === 'insert-sample') {
+    const config = document.getElementById('firebase-config-input') as HTMLTextAreaElement | null;
+    if (config) config.value = JSON.stringify(sampleFirebaseConfig(), null, 2);
+  } else if (action === 'save-firebase') void saveFirebase(control.dataset.signin === 'true');
+  else if (action === 'reset-firebase') resetDemo();
+  else if (action === 'copy-domain') void navigator.clipboard?.writeText(window.location.hostname || '').catch(() => undefined);
+  else if (action === 'copy-rules') {
+    const text = $('firestore-rules-code')?.textContent || '';
+    void navigator.clipboard?.writeText(text).catch(() => undefined);
+  } else if (action === 'push-cloud') showToast(t('action.syncCloud'));
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    closeDrawer();
+    closeModal('new-project-modal');
+    closeModal('sync-modal');
+    return;
+  }
+  const tag = (event.target as HTMLElement | null)?.tagName.toLowerCase() || '';
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (event.key.toLowerCase() === 'n') {
+    event.preventDefault();
+    document.getElementById('quick-add-title')?.focus();
+  } else if (event.key === '/') {
+    event.preventDefault();
+    (document.getElementById('search-input') || document.getElementById('mobile-search-input'))?.focus();
+  }
+}
+
+function bind(): void {
+  document.body.addEventListener('click', onClick);
+  document.addEventListener('keydown', onKeydown);
+  document.getElementById('quick-add-form')?.addEventListener('submit', handleQuickAdd);
+  document.getElementById('new-project-form')?.addEventListener('submit', createDepartment);
+  document.getElementById('subtask-form')?.addEventListener('submit', addSubtask);
+  document.getElementById('search-input')?.addEventListener('input', (event) => {
+    state.searchQuery = (event.target as HTMLInputElement).value.trim().toLowerCase();
+    const mobile = document.getElementById('mobile-search-input') as HTMLInputElement | null;
+    if (mobile && mobile.value !== (event.target as HTMLInputElement).value) mobile.value = (event.target as HTMLInputElement).value;
+    renderWorkspace();
+  });
+  document.getElementById('mobile-search-input')?.addEventListener('input', (event) => {
+    state.searchQuery = (event.target as HTMLInputElement).value.trim().toLowerCase();
+    renderWorkspace();
+  });
+  document.getElementById('list-sort-select')?.addEventListener('change', (event) => {
+    state.listSortBy = (event.target as HTMLSelectElement).value as ListSortBy;
+    renderWorkspace();
+  });
+  document.querySelectorAll<HTMLElement>('[data-drawer-field]').forEach((field) => {
+    field.addEventListener('input', () => saveDrawer());
+    field.addEventListener('change', () => saveDrawer());
+  });
+  document.getElementById('import-json-input')?.addEventListener('change', importJson);
+  document.addEventListener('dragstart', (event) => {
+    const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-task-id]');
+    if (!card) return;
+    draggedTaskId = card.dataset.taskId || '';
+    event.dataTransfer?.setData('text/plain', draggedTaskId);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  });
+  document.addEventListener('dragover', (event) => {
+    if ((event.target as HTMLElement | null)?.closest('[data-column]')) event.preventDefault();
+  });
+  document.addEventListener('drop', (event) => {
+    const column = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-column]');
+    if (!column) return;
+    event.preventDefault();
+    const id = event.dataTransfer?.getData('text/plain') || draggedTaskId;
+    const task = state.tasks.find((item) => item.id === id);
+    const status = column.dataset.column as TaskStatus | undefined;
+    if (!task || !status || task.status === status) return;
+    setTaskStatus(task, status);
+  });
+}
+
+bind();
+initTheme();
+loadLocal();
+renderChrome();
+void initFirebase(false);
