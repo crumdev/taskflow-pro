@@ -8,3 +8,7 @@ blob-report/
 .DS_Store
 tests/node_modules/
 coverage/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/
