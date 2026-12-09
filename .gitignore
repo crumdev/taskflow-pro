@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.firebase/
+playwright-report/
+test-results/
+blob-report/
+*.log
+.DS_Store
+tests/node_modules/
+coverage/
