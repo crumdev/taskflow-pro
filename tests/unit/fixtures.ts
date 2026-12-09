@@ -1,5 +1,7 @@
+import type { Task } from '../../src/domain/types';
+
 /** Minimal task records for unit tests. Fields match the domain Task model. */
-export function task(partial: Record<string, unknown> = {}) {
+export function task(partial: Partial<Task> = {}): Task {
   return {
     id: 'task-1',
     title: 'Sample task',
@@ -8,9 +10,9 @@ export function task(partial: Record<string, unknown> = {}) {
     projectId: '',
     assigneeUid: '',
     dueDate: '',
-    tags: [] as string[],
+    tags: [],
     notes: '',
-    subtasks: [] as { id: string; title: string; done: boolean }[],
+    subtasks: [],
     createdAt: 1,
     updatedBy: 'Local Staff',
     recurrence: 'none',
