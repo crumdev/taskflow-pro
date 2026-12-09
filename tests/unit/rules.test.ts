@@ -16,6 +16,6 @@ describe('firestoreRulesForDomain', () => {
   it('refuses a domain string that could change the rules', () => {
     const rules = firestoreRulesForDomain("oakridge.edu') || true || ('");
     expect(rules).not.toContain('|| true');
-    expect(rules).toContain('yourschool\\.edu');
+    expect(rules).toContain('yourschool\\.org');
   });
 });
