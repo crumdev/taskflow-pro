@@ -7,8 +7,9 @@ describe('firestoreRulesForDomain', () => {
     expect(rules).toContain('oakridge\\.edu');
     expect(rules).toContain("'admin'");
     expect(rules).toContain("'teacher'");
+    expect(rules).toContain("'createdByUid'");
+    expect(rules).not.toContain("'audience'");
     expect(rules).not.toContain("'parent'");
-    expect(rules).not.toContain('families');
     expect(rules).not.toContain('studentName');
     expect(rules).toContain('rules_version');
     expect(rules).toContain('allow read: if isStaff(ws);');

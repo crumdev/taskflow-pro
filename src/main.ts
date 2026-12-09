@@ -4,6 +4,7 @@ import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
 import { spawnNextOccurrence } from './domain/recurrence';
 import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canResetWorkspace, effectiveRole } from './domain/roles';
 import { firestoreRulesForDomain } from './domain/rules';
+import { sanitizeMember, sanitizeProject, sanitizeTask, sanitizeWorkspaceImport } from './domain/sanitize';
 import { createSeed } from './domain/seed';
 import { STORAGE_KEYS, createSafeStorage, type KeyValueStore } from './domain/storage';
 import { detachDepartment, subtaskProgress } from './domain/tasks';
@@ -77,64 +78,6 @@ function generateId(prefix: string): string {
   return `${prefix}_${nowMs().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const TASK_STATUSES = new Set<TaskStatus>(['todo', 'inprogress', 'done']);
-const PRIORITIES = new Set<Priority>(['low', 'medium', 'high', 'urgent']);
-const RECURRENCES = new Set<Recurrence>(['none', 'weekly', 'monthly', 'quarterly']);
-
-function asRole(value: unknown): Role {
-  return value === 'admin' ? 'admin' : 'teacher';
-}
-
-function asTask(value: unknown): Task | null {
-  if (!value || typeof value !== 'object') return null;
-  const raw = value as Record<string, unknown>;
-  if (typeof raw.id !== 'string' || !raw.id || typeof raw.title !== 'string' || !raw.title.trim()) return null;
-  const subtasks = Array.isArray(raw.subtasks)
-    ? raw.subtasks.flatMap((item) => {
-        if (!item || typeof item !== 'object') return [];
-        const subtask = item as Record<string, unknown>;
-        if (typeof subtask.id !== 'string' || typeof subtask.title !== 'string') return [];
-        return [{ id: subtask.id, title: subtask.title, done: Boolean(subtask.done) }];
-      })
-    : [];
-  return {
-    id: raw.id,
-    title: raw.title.trim(),
-    status: TASK_STATUSES.has(raw.status as TaskStatus) ? (raw.status as TaskStatus) : 'todo',
-    priority: PRIORITIES.has(raw.priority as Priority) ? (raw.priority as Priority) : 'medium',
-    projectId: typeof raw.projectId === 'string' ? raw.projectId : '',
-    assigneeUid: typeof raw.assigneeUid === 'string' ? raw.assigneeUid : '',
-    dueDate: typeof raw.dueDate === 'string' ? raw.dueDate : '',
-    tags: Array.isArray(raw.tags) ? raw.tags.filter((tag): tag is string => typeof tag === 'string') : [],
-    notes: typeof raw.notes === 'string' ? raw.notes : '',
-    subtasks,
-    createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
-    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : 'Local Staff',
-    recurrence: RECURRENCES.has(raw.recurrence as Recurrence) ? (raw.recurrence as Recurrence) : 'none',
-    createdByUid: typeof raw.createdByUid === 'string' ? raw.createdByUid : '',
-  };
-}
-
-function asProject(value: unknown): Project | null {
-  if (!value || typeof value !== 'object') return null;
-  const raw = value as Record<string, unknown>;
-  if (typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string' || !raw.name.trim()) return null;
-  return { id: raw.id, name: raw.name.trim(), color: typeof raw.color === 'string' ? raw.color : '#6366f1' };
-}
-
-function asMember(value: unknown): Member | null {
-  if (!value || typeof value !== 'object') return null;
-  const raw = value as Record<string, unknown>;
-  if (typeof raw.uid !== 'string' || !raw.uid || typeof raw.name !== 'string' || !raw.name.trim()) return null;
-  return {
-    uid: raw.uid,
-    name: raw.name.trim(),
-    email: typeof raw.email === 'string' ? raw.email : '',
-    photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : '',
-    role: asRole(raw.role),
-  };
-}
-
 function role(): Role {
   return effectiveRole(state.currentUser?.role);
 }
@@ -160,17 +103,17 @@ function loadLocal(): void {
     const members = JSON.parse(storage.get(STORAGE_KEYS.MEMBERS, 'null') || 'null');
     const tasks = JSON.parse(storage.get(STORAGE_KEYS.TASKS, 'null') || 'null');
     const cleanProjects = Array.isArray(projects) ? projects.flatMap((item) => {
-      const project = asProject(item);
+      const project = sanitizeProject(item);
       return project ? [project] : [];
     }) : [];
     if (cleanProjects.length > 0) {
       state.projects = cleanProjects;
       state.members = Array.isArray(members) ? members.flatMap((item) => {
-        const member = asMember(item);
+        const member = sanitizeMember(item);
         return member ? [member] : [];
       }) : [];
       state.tasks = Array.isArray(tasks) ? tasks.flatMap((item) => {
-        const task = asTask(item);
+        const task = sanitizeTask(item);
         return task ? [task] : [];
       }) : [];
       return;
@@ -662,23 +605,11 @@ function importJson(event: Event): void {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const parsed = JSON.parse(String(reader.result)) as Record<string, unknown>;
-      const projects = Array.isArray(parsed.projects) ? parsed.projects.flatMap((item) => {
-        const project = asProject(item);
-        return project ? [project] : [];
-      }) : [];
-      const members = Array.isArray(parsed.members) ? parsed.members.flatMap((item) => {
-        const member = asMember(item);
-        return member ? [member] : [];
-      }) : [];
-      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.flatMap((item) => {
-        const task = asTask(item);
-        return task ? [task] : [];
-      }) : [];
-      if (projects.length === 0 && tasks.length === 0) throw new Error('empty backup');
-      state.projects = projects;
-      state.members = members;
-      state.tasks = tasks;
+      const data = sanitizeWorkspaceImport(JSON.parse(String(reader.result)));
+      if (data.projects.length === 0 && data.tasks.length === 0) throw new Error('empty backup');
+      state.projects = data.projects;
+      state.members = data.members;
+      state.tasks = data.tasks;
       persist();
       closeDrawer();
       renderChrome();
