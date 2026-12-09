@@ -1,10 +1,9 @@
 const SAFE_DOMAIN = /^[a-z0-9.-]+\.[a-z]{2,}$/;
 
 /**
- * Firestore rules for a school workspace.
- * Parents may read tasks whose audience is families. They cannot write.
- * Task documents cannot carry student-identity fields.
- * The domain is interpolated only after it matches a hostname pattern.
+ * Firestore rules for a staff workspace.
+ * Admins and teachers may read and write tasks. The domain is interpolated
+ * only after it matches a hostname pattern.
  */
 export function firestoreRulesForDomain(domain: string): string {
   const normalized = domain.trim().toLowerCase();
@@ -44,18 +43,10 @@ service cloud.firestore {
         && (memberRole(ws) == 'admin' || memberRole(ws) == 'teacher');
     }
 
-    function isParent(ws) {
-      return signedIn()
-        && exists(memberPath(ws))
-        && memberRole(ws) == 'parent';
-    }
-
     function taskFieldsOk() {
       return request.resource.data.keys().hasOnly([
         'id', 'title', 'status', 'priority', 'projectId', 'assigneeUid', 'dueDate',
-        'tags', 'notes', 'subtasks', 'createdAt', 'updatedBy', 'recurrence', 'audience', 'createdByUid'
-      ]) && !request.resource.data.keys().hasAny([
-        'studentName', 'studentId', 'dateOfBirth', 'ssn', 'gradeLevel', 'guardianPhone'
+        'tags', 'notes', 'subtasks', 'createdAt', 'updatedBy', 'recurrence', 'createdByUid'
       ]);
     }
 
@@ -74,6 +65,7 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.uid == userId
+        && request.resource.data.role in ['admin', 'teacher']
         && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'photoURL', 'role'])
         && (
           (request.resource.data.role == 'admin' && isAdminUid(ws))
@@ -84,6 +76,7 @@ service cloud.firestore {
           signedIn()
           && request.auth.uid == userId
           && request.resource.data.role == resource.data.role
+          && request.resource.data.role in ['admin', 'teacher']
           && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'photoURL', 'role'])
         );
       allow delete: if isAdminUid(ws);
@@ -96,7 +89,7 @@ service cloud.firestore {
     }
 
     match /workspaces/{ws}/tasks/{taskId} {
-      allow read: if isStaff(ws) || (isParent(ws) && resource.data.audience == 'families');
+      allow read: if isStaff(ws);
       allow create, update: if isStaff(ws) && taskFieldsOk();
       allow delete: if isStaff(ws);
     }

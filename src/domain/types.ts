@@ -1,12 +1,10 @@
-export type Role = 'admin' | 'teacher' | 'parent';
+export type Role = 'admin' | 'teacher';
 export type TaskStatus = 'todo' | 'inprogress' | 'done';
 export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 export type Recurrence = 'none' | 'weekly' | 'monthly' | 'quarterly';
-export type Audience = 'staff' | 'families';
 export type FilterType = 'smart' | 'project' | 'assignee';
 export type ListGroupBy = 'status' | 'project' | 'assignee';
 export type ListSortBy = 'created' | 'due' | 'priority';
-export type Locale = 'en' | 'es';
 
 export interface Subtask {
   id: string;
@@ -14,7 +12,6 @@ export interface Subtask {
   done: boolean;
 }
 
-/** Staff work item. There is no field for a student's name or identifier. */
 export interface Task {
   id: string;
   title: string;
@@ -29,7 +26,6 @@ export interface Task {
   createdAt: number;
   updatedBy: string;
   recurrence: Recurrence;
-  audience: Audience;
   createdByUid: string;
 }
 
@@ -56,7 +52,6 @@ export interface FilterInput {
   searchQuery: string;
   currentUserUid: string | null;
   todayISO: string;
-  role: Role;
 }
 
 export interface TaskGroup {

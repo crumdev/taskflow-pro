@@ -1,4 +1,3 @@
-import { visibleTasks } from './roles';
 import type { FilterInput, ListGroupBy, ListSortBy, Member, Priority, Project, Task, TaskGroup } from './types';
 
 const PRIORITY_WEIGHT: Record<Priority, number> = {
@@ -35,7 +34,7 @@ function matchesView(task: Task, input: FilterInput): boolean {
 
 export function getFilteredTasks(input: FilterInput): Task[] {
   const query = input.searchQuery.trim().toLowerCase();
-  return visibleTasks(input.role, input.tasks).filter((task) => {
+  return input.tasks.filter((task) => {
     if (!matchesView(task, input)) return false;
     if (!query) return true;
     const project = input.projects.find((item) => item.id === task.projectId);

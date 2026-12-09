@@ -24,7 +24,6 @@ function filter(partial: Record<string, unknown> = {}) {
     searchQuery: '',
     currentUserUid: 'staff-sarah',
     todayISO: today,
-    role: 'teacher',
     ...partial,
   });
 }
@@ -35,7 +34,7 @@ describe('getFilteredTasks', () => {
     task({ id: 'mine-done', title: 'Done roster', assigneeUid: 'staff-sarah', status: 'done', dueDate: today, priority: 'high' }),
     task({ id: 'elena', title: 'IEP calendar audit', assigneeUid: 'staff-elena', status: 'todo', dueDate: today, priority: 'urgent', projectId: 'dept-admin', notes: 'parent notices' }),
     task({ id: 'later', title: 'STEM carts', assigneeUid: 'staff-marcus', status: 'todo', dueDate: '2026-12-20', priority: 'medium', projectId: 'dept-library' }),
-    task({ id: 'family', title: 'Spring conference week', assigneeUid: 'staff-alex', status: 'todo', dueDate: '2026-12-18', audience: 'families', priority: 'low' }),
+    task({ id: 'family', title: 'Spring conference week', assigneeUid: 'staff-alex', status: 'todo', dueDate: '2026-12-18', priority: 'low' }),
   ];
 
   it('filters smart views', () => {
@@ -62,15 +61,6 @@ describe('getFilteredTasks', () => {
     expect(filter({ tasks, searchQuery: 'elena' }).map((item) => item.id)).toEqual(['elena']);
   });
 
-  it('shows staff and family tasks to teachers', () => {
-    const ids = filter({
-      tasks: [
-        task({ id: 'staff', title: 'Staff only', audience: 'staff' }),
-        task({ id: 'family', title: 'Family night', audience: 'families' }),
-      ],
-    }).map((item) => item.id);
-    expect(ids.sort()).toEqual(['family', 'staff']);
-  });
 });
 
 describe('sortTasks', () => {

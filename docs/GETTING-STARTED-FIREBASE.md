@@ -184,20 +184,13 @@ Firebase's Google button can *suggest* the school domain, but it does not fully 
 
 Both places should name the same school domain.
 
-### Letting a parent in
+### Who is an admin
 
-A person who signs in for the first time becomes a **teacher**, except the very first person, who becomes the **admin**. Parents should only see tasks marked **Staff and families**.
+The first person to sign in becomes the **admin**. Everyone who signs in after that starts as a **teacher**. Admins can delete departments and reset the workspace. Teachers can add and edit tasks. Both see the same staff task list.
 
-To mark someone as a parent:
+There is not yet a button inside TaskFlow to change someone's role. An admin can open **Firestore Database**, then `workspaces`, the workspace id, `members`, and that person, and set `role` to `admin` or `teacher`.
 
-1. Ask them to sign in once so their name appears.
-2. An admin opens **Firestore Database**.
-3. Open `workspaces`, then your workspace id (for example `oakridge-main`), then `members`, then that person.
-4. Change the `role` field from `teacher` to `parent`. Save.
-
-There is not yet a button inside TaskFlow for that change. Teachers and admins still see every task. Parents do not see staff-only tasks.
-
-Do not type a student's name, ID number, or birthdate into a task. TaskFlow is for staff work (schedules, drills, orders), not for student records.
+TaskFlow is a staff to-do board: schedules, drills, orders, and the work the office shares.
 
 ## 5. Try it on your own computer first
 
@@ -221,5 +214,4 @@ Stop the local site with Ctrl+C in the terminal.
 - [ ] You can sign in with your school account.
 - [ ] A personal Gmail account is refused.
 - [ ] A second school account, using the same workspace id, sees a task you add.
-- [ ] A parent account, after the role change, does not see staff-only tasks.
-- [ ] The sample tasks do not contain real student names. Keep it that way.
+- [ ] That second account is a teacher: they can add a task, and they cannot delete a department.

@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open the local address the terminal prints. Sample departments and tasks load in the browser. **Demo Mode → Preview Staff Sign-In** lets you try an admin, a teacher, or a parent without Google.
+Open the local address the terminal prints. Sample departments and tasks load in the browser. **Demo Mode → Preview Staff Sign-In** lets you try an admin or a teacher without Google.
 
 ```bash
 npm test
@@ -37,9 +37,9 @@ Publishes that file and `firebase/firestore.rules` to the Firebase project named
 
 TypeScript in `src/` is the source. Vite bundles it into one self-contained HTML file so a school can host it without a Node server. Tailwind is built into that file. The Firebase SDK is downloaded only after someone pastes their own web config, so the repo does not contain a real API key.
 
-Roles are admin, teacher, and parent. Parents only see tasks marked for families. The same split is in the Firestore rules. Why those choices were made, and what is not done yet, is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
+Roles are admin and teacher. Admins can delete departments and reset the workspace. The same split is in the Firestore rules. Why those choices were made, and what is not done yet, is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
 
-Do not put a student's name, ID, or birthdate in a task. This board is for staff work.
+This board is for staff tasks and to-dos.
 
 ## Tests
 

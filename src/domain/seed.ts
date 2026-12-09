@@ -14,7 +14,6 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
     { uid: 'staff-marcus', name: 'Marcus Rivera (Dept Chair)', email: 'm.rivera@oakridge.edu', photoURL: '', role: 'teacher' },
     { uid: 'staff-elena', name: 'Elena Rostova (IEP Coord)', email: 'e.rostova@oakridge.edu', photoURL: '', role: 'teacher' },
     { uid: 'staff-david', name: 'David Kim (Facilities)', email: 'd.kim@oakridge.edu', photoURL: '', role: 'teacher' },
-    { uid: 'staff-alex', name: 'Alex Rivera (Parent)', email: 'a.rivera@oakridge.edu', photoURL: '', role: 'parent' },
   ];
   const tasks: Task[] = [
     {
@@ -34,7 +33,6 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
       createdAt: 500,
       updatedBy: 'Sarah Jenkins',
       recurrence: 'none',
-      audience: 'staff',
       createdByUid: 'staff-sarah',
     },
     {
@@ -46,7 +44,7 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
       assigneeUid: 'staff-elena',
       dueDate: todayISO,
       tags: ['compliance', 'iep'],
-      notes: 'Send meeting notices to families at least 10 school days ahead. Do not put a student name in this task.',
+      notes: 'Send meeting notices at least 10 school days ahead.',
       subtasks: [
         { id: 'st-3', title: 'Verify specialist availability', done: true },
         { id: 'st-4', title: 'Send calendar invites', done: false },
@@ -54,7 +52,6 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
       createdAt: 400,
       updatedBy: 'Elena Rostova',
       recurrence: 'none',
-      audience: 'staff',
       createdByUid: 'staff-elena',
     },
     {
@@ -71,7 +68,6 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
       createdAt: 300,
       updatedBy: 'Marcus Rivera',
       recurrence: 'none',
-      audience: 'staff',
       createdByUid: 'staff-marcus',
     },
     {
@@ -88,25 +84,7 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
       createdAt: 200,
       updatedBy: 'David Kim',
       recurrence: 'none',
-      audience: 'staff',
       createdByUid: 'staff-david',
-    },
-    {
-      id: 'task-family',
-      title: 'Sign up for spring conference week',
-      status: 'todo',
-      priority: 'medium',
-      projectId: '',
-      assigneeUid: 'staff-alex',
-      dueDate: upcoming,
-      tags: ['families'],
-      notes: 'A school-wide signup. Do not list individual students here.',
-      subtasks: [],
-      createdAt: 100,
-      updatedBy: 'Sarah Jenkins',
-      recurrence: 'none',
-      audience: 'families',
-      createdByUid: 'staff-sarah',
     },
   ];
   return { projects, members, tasks };

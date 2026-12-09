@@ -1,15 +1,13 @@
 import { getTodayISO } from './domain/dates';
 import { escapeHTML } from './domain/escape';
 import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
-import { translate } from './domain/i18n';
-import { containsLikelyStudentPii, sanitizeMember, sanitizeProject, sanitizeTask, sanitizeWorkspaceImport } from './domain/privacy';
 import { spawnNextOccurrence } from './domain/recurrence';
 import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canResetWorkspace, effectiveRole } from './domain/roles';
 import { firestoreRulesForDomain } from './domain/rules';
 import { createSeed } from './domain/seed';
 import { STORAGE_KEYS, createSafeStorage, type KeyValueStore } from './domain/storage';
 import { detachDepartment, subtaskProgress } from './domain/tasks';
-import type { Audience, ListGroupBy, ListSortBy, Locale, Member, Priority, Project, Recurrence, Role, Task, TaskStatus } from './domain/types';
+import type { ListGroupBy, ListSortBy, Member, Priority, Project, Recurrence, Role, Task, TaskStatus } from './domain/types';
 import {
   SAMPLE_API_KEY,
   connectFirebase,
@@ -51,7 +49,6 @@ const state = {
   listSortBy: 'created' as ListSortBy,
   activeDrawerTaskId: null as string | null,
   selectedColor: PROJECT_COLORS[0],
-  locale: 'en' as Locale,
   onboardingDismissed: false,
   allowedDomain: '',
   workspaceId: 'default-school',
@@ -80,8 +77,62 @@ function generateId(prefix: string): string {
   return `${prefix}_${nowMs().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function t(key: string, vars?: Record<string, string | number>): string {
-  return translate(state.locale, key, vars);
+const TASK_STATUSES = new Set<TaskStatus>(['todo', 'inprogress', 'done']);
+const PRIORITIES = new Set<Priority>(['low', 'medium', 'high', 'urgent']);
+const RECURRENCES = new Set<Recurrence>(['none', 'weekly', 'monthly', 'quarterly']);
+
+function asRole(value: unknown): Role {
+  return value === 'admin' ? 'admin' : 'teacher';
+}
+
+function asTask(value: unknown): Task | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || !raw.id || typeof raw.title !== 'string' || !raw.title.trim()) return null;
+  const subtasks = Array.isArray(raw.subtasks)
+    ? raw.subtasks.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [];
+        const subtask = item as Record<string, unknown>;
+        if (typeof subtask.id !== 'string' || typeof subtask.title !== 'string') return [];
+        return [{ id: subtask.id, title: subtask.title, done: Boolean(subtask.done) }];
+      })
+    : [];
+  return {
+    id: raw.id,
+    title: raw.title.trim(),
+    status: TASK_STATUSES.has(raw.status as TaskStatus) ? (raw.status as TaskStatus) : 'todo',
+    priority: PRIORITIES.has(raw.priority as Priority) ? (raw.priority as Priority) : 'medium',
+    projectId: typeof raw.projectId === 'string' ? raw.projectId : '',
+    assigneeUid: typeof raw.assigneeUid === 'string' ? raw.assigneeUid : '',
+    dueDate: typeof raw.dueDate === 'string' ? raw.dueDate : '',
+    tags: Array.isArray(raw.tags) ? raw.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
+    subtasks,
+    createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+    updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : 'Local Staff',
+    recurrence: RECURRENCES.has(raw.recurrence as Recurrence) ? (raw.recurrence as Recurrence) : 'none',
+    createdByUid: typeof raw.createdByUid === 'string' ? raw.createdByUid : '',
+  };
+}
+
+function asProject(value: unknown): Project | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string' || !raw.name.trim()) return null;
+  return { id: raw.id, name: raw.name.trim(), color: typeof raw.color === 'string' ? raw.color : '#6366f1' };
+}
+
+function asMember(value: unknown): Member | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.uid !== 'string' || !raw.uid || typeof raw.name !== 'string' || !raw.name.trim()) return null;
+  return {
+    uid: raw.uid,
+    name: raw.name.trim(),
+    email: typeof raw.email === 'string' ? raw.email : '',
+    photoURL: typeof raw.photoURL === 'string' ? raw.photoURL : '',
+    role: asRole(raw.role),
+  };
 }
 
 function role(): Role {
@@ -101,7 +152,6 @@ function persist(): void {
 function loadLocal(): void {
   state.allowedDomain = storage.get(STORAGE_KEYS.ALLOWED_DOMAIN, '') || '';
   state.workspaceId = storage.get(STORAGE_KEYS.WORKSPACE_ID, 'default-school') || 'default-school';
-  state.locale = storage.get(STORAGE_KEYS.LOCALE, 'en') === 'es' ? 'es' : 'en';
   state.onboardingDismissed = storage.get(STORAGE_KEYS.ONBOARDING, '') === '1';
   const savedView = storage.get(STORAGE_KEYS.VIEW_MODE, 'board');
   state.viewMode = savedView === 'list' ? 'list' : 'board';
@@ -110,17 +160,17 @@ function loadLocal(): void {
     const members = JSON.parse(storage.get(STORAGE_KEYS.MEMBERS, 'null') || 'null');
     const tasks = JSON.parse(storage.get(STORAGE_KEYS.TASKS, 'null') || 'null');
     const cleanProjects = Array.isArray(projects) ? projects.flatMap((item) => {
-      const project = sanitizeProject(item);
+      const project = asProject(item);
       return project ? [project] : [];
     }) : [];
     if (cleanProjects.length > 0) {
       state.projects = cleanProjects;
       state.members = Array.isArray(members) ? members.flatMap((item) => {
-        const member = sanitizeMember(item);
+        const member = asMember(item);
         return member ? [member] : [];
       }) : [];
       state.tasks = Array.isArray(tasks) ? tasks.flatMap((item) => {
-        const task = sanitizeTask(item);
+        const task = asTask(item);
         return task ? [task] : [];
       }) : [];
       return;
@@ -171,20 +221,20 @@ function setSidebar(open: boolean): void {
 
 function viewTitle(): string {
   if (state.filterType === 'smart') {
-    const keys: Record<string, string> = {
-      my: 'view.myAssigned',
-      all: 'view.allSchool',
-      today: 'view.dueToday',
-      upcoming: 'view.upcoming',
-      high: 'view.high',
+    const labels: Record<string, string> = {
+      my: 'My Assigned Tasks',
+      all: 'All School Tasks',
+      today: 'Due Today',
+      upcoming: 'Upcoming Tasks',
+      high: 'High & Urgent Priority',
     };
-    return t(keys[state.filterValue] || 'view.allSchool');
+    return labels[state.filterValue] || 'All School Tasks';
   }
   if (state.filterType === 'project') {
-    return state.projects.find((project) => project.id === state.filterValue)?.name || t('view.departmentFallback');
+    return state.projects.find((project) => project.id === state.filterValue)?.name || 'Department';
   }
   const member = state.members.find((item) => item.uid === state.filterValue);
-  return member ? t('view.personTasks', { name: member.name }) : t('nav.staff');
+  return member ? `${member.name}'s Tasks` : 'Staff Directory';
 }
 
 function filteredTasks(): Task[] {
@@ -197,26 +247,11 @@ function filteredTasks(): Task[] {
     searchQuery: state.searchQuery,
     currentUserUid: state.currentUser?.uid ?? null,
     todayISO: getTodayISO(),
-    role: role(),
   });
 }
 
-function applyI18n(): void {
-  document.documentElement.lang = state.locale === 'es' ? 'es' : 'en';
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((element) => {
-    const key = element.dataset.i18n;
-    if (key) element.textContent = t(key);
-  });
-  document.querySelectorAll<HTMLElement>('[data-i18n-placeholder]').forEach((element) => {
-    const key = element.dataset.i18nPlaceholder;
-    if (key) (element as HTMLInputElement).placeholder = t(key);
-  });
-  document.querySelectorAll<HTMLElement>('[data-i18n-label]').forEach((element) => {
-    const key = element.dataset.i18nLabel;
-    if (key) element.setAttribute('aria-label', t(key));
-  });
-  const lang = $('lang-toggle');
-  if (lang) lang.textContent = state.locale === 'es' ? t('lang.switchToEnglish') : t('lang.switchToSpanish');
+function applyAccess(): void {
+  document.documentElement.lang = 'en';
   document.querySelectorAll<HTMLElement>('[data-requires]').forEach((element) => {
     const need = element.dataset.requires;
     const allowed = need === 'admin' ? canResetWorkspace(role()) : need === 'staff' ? canEditTasks(role()) : true;
@@ -240,20 +275,22 @@ function updateSyncIndicators(): void {
   const rules = $('firestore-rules-code');
   if (host) host.textContent = window.location.hostname || 'localhost';
   if (state.cloudConnected) {
-    if (topLabel) topLabel.textContent = t('sync.cloud');
+    if (topLabel) topLabel.textContent = 'Cloud Synced';
     if (sideTitle) sideTitle.textContent = state.workspaceId;
-    if (sideSub) sideSub.textContent = t('sync.cloud');
-    if (heading) heading.textContent = t('sync.cloud');
+    if (sideSub) sideSub.textContent = 'Cloud Synced';
+    if (heading) heading.textContent = 'Cloud Synced';
+    if (desc) desc.textContent = `Tasks in "${state.workspaceId}" are syncing.`;
   } else if (state.firebaseReady) {
-    if (topLabel) topLabel.textContent = t('sync.ready');
-    if (sideTitle) sideTitle.textContent = t('sync.ready');
-    if (heading) heading.textContent = t('sync.ready');
+    if (topLabel) topLabel.textContent = 'Ready to Sign In';
+    if (sideTitle) sideTitle.textContent = 'Ready to Sign In';
+    if (heading) heading.textContent = 'Ready to Sign In';
+    if (desc) desc.textContent = 'Sign in with a school Google account to share this board.';
   } else {
-    if (topLabel) topLabel.textContent = t('sync.demo');
-    if (sideTitle) sideTitle.textContent = t('sync.localTitle');
-    if (sideSub) sideSub.textContent = t('sync.localSubtitle');
-    if (heading) heading.textContent = t('sync.localTitle');
-    if (desc) desc.textContent = t('onboarding.body');
+    if (topLabel) topLabel.textContent = 'Demo Mode';
+    if (sideTitle) sideTitle.textContent = 'Local Demo Mode';
+    if (sideSub) sideSub.textContent = 'Click to set up Google sign-in';
+    if (heading) heading.textContent = 'Local Demo Mode';
+    if (desc) desc.textContent = 'Running on this computer. Paste your school Firebase config below when you are ready to share.';
   }
   if (userRow && userVal) {
     if (state.currentUser) {
@@ -269,7 +306,7 @@ function updateSyncIndicators(): void {
     previewSelect.innerHTML = renderSelectOptions(state.members.map((member) => ({ value: member.uid, label: member.name })), current || state.members[0]?.uid || '');
   }
   if (domainCard && domainTitle) {
-    domainTitle.textContent = state.unauthorizedDomain ? 'This address is not allowed in Firebase yet' : t('sync.heading');
+    domainTitle.textContent = state.unauthorizedDomain ? 'This address is not allowed in Firebase yet' : 'Google sign-in and backup';
   }
   if (rules) rules.textContent = firestoreRulesForDomain(state.allowedDomain || 'yourschool.org');
 }
@@ -284,7 +321,7 @@ function renderQuickAdd(): void {
   if (assigneeSelect) {
     const preferred = assigneeSelect.value || (state.currentUser ? state.currentUser.uid : '');
     assigneeSelect.innerHTML = renderSelectOptions([
-      { value: '', label: t('field.unassigned') },
+      { value: '', label: 'Unassigned' },
       ...state.members.map((member) => ({ value: member.uid, label: member.name })),
     ], preferred);
   }
@@ -295,21 +332,21 @@ function renderWorkspace(): void {
   const title = $('current-view-title');
   const badge = $('current-view-badge');
   if (title) title.textContent = viewTitle();
-  if (badge) badge.textContent = t('task.count', { count: tasks.length });
+  if (badge) badge.textContent = `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`;
   const board = state.viewMode === 'board';
   $('list-controls-bar')?.classList.toggle('hidden', board);
   const container = $('workspace-container');
   if (!container) return;
   if (board) {
-    container.innerHTML = renderBoard(tasks, state.projects, state.members, getTodayISO(), state.locale, t);
+    container.innerHTML = renderBoard(tasks, state.projects, state.members, getTodayISO());
   } else {
     const groups = groupTasks(tasks, state.listGroupBy, state.projects, state.members);
-    container.innerHTML = renderList(groups, state.projects, state.members, getTodayISO(), state.locale, state.listGroupBy, t);
+    container.innerHTML = renderList(groups, state.projects, state.members, getTodayISO(), state.listGroupBy);
   }
 }
 
 function renderChrome(): void {
-  applyI18n();
+  applyAccess();
   const counts: Record<string, number> = {
     my: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'my', searchQuery: '' }).length,
     all: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'all', searchQuery: '' }).length,
@@ -328,7 +365,6 @@ function renderChrome(): void {
       visibleForCounts(),
       state.filterType === 'project' ? state.filterValue : '',
       canDeleteDepartment(role()),
-      t,
     );
   }
   const staff = $('staff-directory-list');
@@ -336,10 +372,11 @@ function renderChrome(): void {
     staff.innerHTML = renderStaffList(state.members, visibleForCounts(), state.filterType === 'assignee' ? state.filterValue : '');
   }
   const staffBadge = $('staff-count-badge');
-  if (staffBadge) staffBadge.textContent = t('staff.count', { count: state.members.length });
+  if (staffBadge) staffBadge.textContent = `${state.members.length} staff`;
   const header = $('header-auth-container');
   if (header) {
-    header.innerHTML = renderHeaderAuth(state.currentUser?.name || '', state.currentUser ? t(`role.${state.currentUser.role}`) : '', t);
+    const roleLabel = state.currentUser?.role === 'admin' ? 'Admin' : state.currentUser ? 'Teacher' : '';
+    header.innerHTML = renderHeaderAuth(state.currentUser?.name || '', roleLabel);
   }
   const banner = $('onboarding-banner');
   banner?.toggleAttribute('hidden', state.onboardingDismissed);
@@ -359,7 +396,6 @@ function filterBase() {
     searchQuery: state.searchQuery,
     currentUserUid: state.currentUser?.uid ?? null,
     todayISO: getTodayISO(),
-    role: role(),
   };
 }
 
@@ -381,17 +417,16 @@ function populateDrawer(task: Task): void {
   const tags = document.getElementById('drawer-tags') as HTMLInputElement | null;
   const notes = document.getElementById('drawer-notes') as HTMLTextAreaElement | null;
   const recurrence = document.getElementById('drawer-recurrence') as HTMLSelectElement | null;
-  const audience = document.getElementById('drawer-audience') as HTMLSelectElement | null;
   if (title) title.value = task.title;
   if (project) {
     project.innerHTML = renderSelectOptions([
-      { value: '', label: t('field.noDepartment') },
+      { value: '', label: 'No Department' },
       ...state.projects.map((item) => ({ value: item.id, label: item.name })),
     ], task.projectId || '');
   }
   if (assignee) {
     assignee.innerHTML = renderSelectOptions([
-      { value: '', label: t('field.unassigned') },
+      { value: '', label: 'Unassigned' },
       ...state.members.map((item) => ({ value: item.uid, label: item.name })),
     ], task.assigneeUid || '');
   }
@@ -401,20 +436,18 @@ function populateDrawer(task: Task): void {
   if (tags) tags.value = task.tags.join(', ');
   if (notes) notes.value = task.notes;
   if (recurrence) recurrence.value = task.recurrence;
-  if (audience) audience.value = task.audience;
   const created = $('drawer-created-at');
   if (created) {
-    const date = new Date(task.createdAt).toLocaleDateString(state.locale === 'es' ? 'es' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    created.textContent = t('drawer.created', { date });
+    const date = new Date(task.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    created.textContent = `Created ${date}`;
   }
   const complete = $('drawer-complete-text');
-  if (complete) complete.textContent = task.status === 'done' ? t('action.completed') : t('action.markComplete');
+  if (complete) complete.textContent = task.status === 'done' ? 'Completed' : 'Mark Complete';
   const editable = canEditTasks(role());
   document.querySelectorAll<HTMLElement>('#drawer-body input, #drawer-body select, #drawer-body textarea, #subtask-form button, #drawer-complete-btn').forEach((element) => {
     (element as HTMLInputElement).disabled = !editable && element.id !== 'drawer-title' ? !editable : !editable;
   });
   refreshSubtasks();
-  updatePiiWarning();
 }
 
 function refreshSubtasks(): void {
@@ -424,16 +457,9 @@ function refreshSubtasks(): void {
   const bar = $('drawer-subtask-bar');
   if (!task || !list || !progress || !bar) return;
   const stats = subtaskProgress(task.subtasks);
-  list.innerHTML = renderSubtasks(task, t);
+  list.innerHTML = renderSubtasks(task);
   progress.textContent = `${stats.done}/${stats.total}`;
   bar.style.width = `${stats.percent}%`;
-}
-
-function updatePiiWarning(): void {
-  const warning = $('pii-warning');
-  const notes = (document.getElementById('drawer-notes') as HTMLTextAreaElement | null)?.value || '';
-  const title = (document.getElementById('drawer-title') as HTMLInputElement | null)?.value || '';
-  warning?.toggleAttribute('hidden', !containsLikelyStudentPii(`${title}\n${notes}`));
 }
 
 function saveDrawer(): void {
@@ -447,12 +473,10 @@ function saveDrawer(): void {
   task.priority = ((document.getElementById('drawer-priority') as HTMLSelectElement | null)?.value || task.priority) as Priority;
   task.dueDate = (document.getElementById('drawer-due') as HTMLInputElement | null)?.value || '';
   task.recurrence = ((document.getElementById('drawer-recurrence') as HTMLSelectElement | null)?.value || 'none') as Recurrence;
-  task.audience = ((document.getElementById('drawer-audience') as HTMLSelectElement | null)?.value || 'staff') as Audience;
   task.tags = ((document.getElementById('drawer-tags') as HTMLInputElement | null)?.value || '').split(',').map((tag) => tag.trim()).filter(Boolean);
   task.notes = (document.getElementById('drawer-notes') as HTMLTextAreaElement | null)?.value || '';
   task.updatedBy = state.currentUser?.name || 'Local Staff';
   persist();
-  updatePiiWarning();
   renderWorkspace();
   void syncTask(task);
 }
@@ -525,7 +549,6 @@ function handleQuickAdd(event: Event): void {
     createdAt: nowMs(),
     updatedBy: state.currentUser?.name || 'Local Staff',
     recurrence: 'none',
-    audience: 'staff',
     createdByUid: state.currentUser?.uid || '',
   };
   state.tasks.push(task);
@@ -639,16 +662,29 @@ function importJson(event: Event): void {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const data = sanitizeWorkspaceImport(JSON.parse(String(reader.result)));
-      state.projects = data.projects;
-      state.members = data.members;
-      state.tasks = data.tasks;
+      const parsed = JSON.parse(String(reader.result)) as Record<string, unknown>;
+      const projects = Array.isArray(parsed.projects) ? parsed.projects.flatMap((item) => {
+        const project = asProject(item);
+        return project ? [project] : [];
+      }) : [];
+      const members = Array.isArray(parsed.members) ? parsed.members.flatMap((item) => {
+        const member = asMember(item);
+        return member ? [member] : [];
+      }) : [];
+      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks.flatMap((item) => {
+        const task = asTask(item);
+        return task ? [task] : [];
+      }) : [];
+      if (projects.length === 0 && tasks.length === 0) throw new Error('empty backup');
+      state.projects = projects;
+      state.members = members;
+      state.tasks = tasks;
       persist();
       closeDrawer();
       renderChrome();
-      showToast(t('action.importJson'));
+      showToast('Backup imported.');
     } catch {
-      showToast(t('pii.warning'));
+      showToast('That backup file could not be read.');
     }
   };
   reader.readAsText(file);
@@ -687,7 +723,7 @@ async function saveFirebase(signIn: boolean): Promise<void> {
   if (form.config) storage.set(STORAGE_KEYS.CUSTOM_FB_CONFIG, JSON.stringify(form.config));
   else storage.remove(STORAGE_KEYS.CUSTOM_FB_CONFIG);
   await initFirebase(signIn);
-  if (!signIn) showToast(t('action.saveSettings'));
+  if (!signIn) showToast('Workspace settings saved.');
 }
 
 async function initFirebase(promptSignIn: boolean): Promise<void> {
@@ -837,7 +873,6 @@ function previewSignIn(): void {
   const member = state.members.find((item) => item.uid === select?.value) || state.members[0];
   if (!member) return;
   state.currentUser = { ...member, isPreview: true };
-  if (member.role === 'parent') state.viewMode = 'list';
   closeModal('sync-modal');
   renderChrome();
 }
@@ -909,11 +944,7 @@ function onClick(event: MouseEvent): void {
   else if (action === 'preview-sign-in') previewSignIn();
   else if (action === 'sign-out') signOut();
   else if (action === 'export-json') exportJson();
-  else if (action === 'toggle-lang') {
-    state.locale = state.locale === 'es' ? 'en' : 'es';
-    storage.set(STORAGE_KEYS.LOCALE, state.locale);
-    renderChrome();
-  } else if (action === 'dismiss-onboarding') {
+  else if (action === 'dismiss-onboarding') {
     state.onboardingDismissed = true;
     storage.set(STORAGE_KEYS.ONBOARDING, '1');
     $('onboarding-banner')?.setAttribute('hidden', '');
@@ -944,7 +975,7 @@ function onClick(event: MouseEvent): void {
   else if (action === 'copy-rules') {
     const text = $('firestore-rules-code')?.textContent || '';
     void navigator.clipboard?.writeText(text).catch(() => undefined);
-  } else if (action === 'push-cloud') showToast(t('action.syncCloud'));
+  } else if (action === 'push-cloud') showToast('Sync Local Data to Cloud');
 }
 
 function onKeydown(event: KeyboardEvent): void {

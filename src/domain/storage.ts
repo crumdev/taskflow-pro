@@ -7,7 +7,6 @@ export const STORAGE_KEYS = {
   WORKSPACE_ID: 'taskflow_school_workspace_id_v2',
   THEME: 'taskflow_pro_theme_v1',
   VIEW_MODE: 'taskflow_pro_view_mode_v1',
-  LOCALE: 'taskflow_pro_locale_v1',
   ONBOARDING: 'taskflow_onboarding_dismissed_v1',
 } as const;
 

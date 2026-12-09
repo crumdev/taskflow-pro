@@ -16,7 +16,6 @@ export function task(partial: Partial<Task> = {}): Task {
     createdAt: 1,
     updatedBy: 'Local Staff',
     recurrence: 'none',
-    audience: 'staff',
     createdByUid: '',
     ...partial,
   };

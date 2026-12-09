@@ -233,16 +233,6 @@ test('preview staff sign-in updates My Tasks', async ({ page }) => {
   await expect(page.getByText('Finalize Fall Semester Bell Schedule & Duty Roster')).toHaveCount(0);
 });
 
-test('a parent sees family tasks only and cannot delete departments', async ({ page }) => {
-  await page.goto('/');
-  await previewSignIn(page, 'Alex Rivera (Parent)');
-  await expect(page.getByText('Sign up for spring conference week')).toBeVisible();
-  await expect(page.getByText('Finalize Fall Semester Bell Schedule & Duty Roster')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Delete department' })).toHaveCount(0);
-  await expect(page.locator('#list-controls-bar')).toBeVisible();
-});
-
 test('marking a repeating task done creates the next occurrence', async ({ page }) => {
   await page.goto('/');
   await page.locator('#quick-add-title').fill('Monthly fire drill log');
@@ -255,14 +245,11 @@ test('marking a repeating task done creates the next occurrence', async ({ page 
   await expect(page.locator('[data-column="todo"] [data-task-title="Monthly fire drill log"]')).toHaveCount(1);
 });
 
-test('switches the interface to Spanish and dismisses onboarding', async ({ page }) => {
+test('dismisses the welcome note and keeps it dismissed', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#onboarding-banner')).toBeVisible();
   await page.getByRole('button', { name: 'Got it' }).click();
   await expect(page.locator('#onboarding-banner')).toBeHidden();
-  await page.getByRole('button', { name: 'Español' }).click();
-  await expect(page.getByRole('button', { name: /Mis tareas/ })).toBeVisible();
   await page.reload();
   await expect(page.locator('#onboarding-banner')).toBeHidden();
-  await expect(page.getByRole('button', { name: /Mis tareas/ })).toBeVisible();
 });

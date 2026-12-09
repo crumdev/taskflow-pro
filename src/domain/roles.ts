@@ -1,4 +1,4 @@
-import type { Audience, Role } from './types';
+import type { Role } from './types';
 
 export function canDeleteDepartment(role: Role): boolean {
   return role === 'admin';
@@ -35,9 +35,4 @@ export function effectiveRole(role: Role | null | undefined): Role {
 /** The first person to create the workspace settings document is the admin. Later sign-ins start as teachers. */
 export function initialMemberRole(uid: string, adminUids: readonly string[]): Role {
   return adminUids.includes(uid) ? 'admin' : 'teacher';
-}
-
-export function visibleTasks<T extends { audience: Audience }>(role: Role, tasks: T[]): T[] {
-  if (role === 'parent') return tasks.filter((task) => task.audience === 'families');
-  return [...tasks];
 }
