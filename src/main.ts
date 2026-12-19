@@ -2,7 +2,8 @@ import { getTodayISO } from './domain/dates';
 import { escapeHTML } from './domain/escape';
 import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
 import { spawnNextOccurrence } from './domain/recurrence';
-import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canResetWorkspace, effectiveRole } from './domain/roles';
+import { LAST_ADMIN_MESSAGE, applyRoleChange, isLastAdmin } from './domain/role-change';
+import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canManageRoles, canResetWorkspace, effectiveRole } from './domain/roles';
 import { firestoreRulesForDomain } from './domain/rules';
 import { sanitizeMember, sanitizeProject, sanitizeTask, sanitizeWorkspaceImport } from './domain/sanitize';
 import { createSeed } from './domain/seed';
@@ -19,7 +20,7 @@ import {
   type CloudHandles,
   type FirebaseConfig,
 } from './firebase/client';
-import { renderBoard, renderHeaderAuth, renderList, renderProjectNav, renderSelectOptions, renderStaffList, renderSubtasks } from './ui/render';
+import { renderBoard, renderHeaderAuth, renderList, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
 
 const PROJECT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6'];
 
@@ -316,6 +317,19 @@ function renderChrome(): void {
   }
   const staffBadge = $('staff-count-badge');
   if (staffBadge) staffBadge.textContent = `${state.members.length} staff`;
+  const rolesList = $('staff-roles-list');
+  const rolesStatus = $('staff-roles-status');
+  const lastAdmin = state.members.find((member) => isLastAdmin(state.members, member.uid));
+  if (rolesList) {
+    rolesList.innerHTML = canManageRoles(role())
+      ? renderStaffRoles(state.members, lastAdmin?.uid ?? null)
+      : '';
+  }
+  if (rolesStatus) {
+    rolesStatus.textContent = canManageRoles(role()) && lastAdmin
+      ? LAST_ADMIN_MESSAGE
+      : '';
+  }
   const header = $('header-auth-container');
   if (header) {
     const roleLabel = state.currentUser?.role === 'admin' ? 'Admin' : state.currentUser ? 'Teacher' : '';
@@ -818,6 +832,47 @@ function signOut(): void {
   renderChrome();
 }
 
+async function changeMemberRole(uid: string, nextRole: Role): Promise<void> {
+  const result = applyRoleChange({
+    actorRole: role(),
+    members: state.members,
+    targetUid: uid,
+    nextRole,
+  });
+  if (!result.ok) {
+    showToast(result.message);
+    const status = $('staff-roles-status');
+    if (status) status.textContent = result.message;
+    renderChrome();
+    return;
+  }
+  state.members = result.members;
+  if (state.currentUser) {
+    const self = result.members.find((member) => member.uid === state.currentUser?.uid);
+    if (self) state.currentUser.role = self.role;
+  }
+  persist();
+  if (cloud && state.cloudConnected) {
+    try {
+      const sdk = cloud.sdk as unknown as {
+        doc: Function;
+        writeBatch: Function;
+      };
+      const batch = sdk.writeBatch(cloud.db);
+      const member = result.members.find((item) => item.uid === uid);
+      if (member) {
+        batch.update(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', uid), { role: member.role });
+      }
+      batch.update(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'settings', 'config'), { adminUids: result.adminUids });
+      await batch.commit();
+    } catch (error) {
+      console.warn('Could not save the role change to Firestore.', error);
+      showToast('The role change could not be saved to the shared board.');
+    }
+  }
+  renderChrome();
+}
+
 function resetDemo(): void {
   if (!canResetWorkspace(role())) return;
   storage.remove(STORAGE_KEYS.CUSTOM_FB_CONFIG);
@@ -952,6 +1007,12 @@ function bind(): void {
     field.addEventListener('change', () => saveDrawer());
   });
   document.getElementById('import-json-input')?.addEventListener('change', importJson);
+  document.getElementById('staff-roles-list')?.addEventListener('change', (event) => {
+    const select = (event.target as HTMLElement | null)?.closest<HTMLSelectElement>('select[data-role-member]');
+    if (!select?.dataset.roleMember) return;
+    const nextRole = select.value === 'admin' ? 'admin' : 'teacher';
+    void changeMemberRole(select.dataset.roleMember, nextRole);
+  });
   document.addEventListener('dragstart', (event) => {
     const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-task-id]');
     if (!card) return;

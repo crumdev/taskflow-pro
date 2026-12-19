@@ -50,13 +50,42 @@ service cloud.firestore {
       ]);
     }
 
+    function memberFieldsOk() {
+      return request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'photoURL', 'role'])
+        && request.resource.data.role in ['admin', 'teacher']
+        && request.resource.data.uid == resource.data.uid;
+    }
+
+    function adminUidsAfter(ws) {
+      return getAfter(settingsPath(ws)).data.adminUids;
+    }
+
+    function roleChangeOk(ws, userId) {
+      return request.resource.data.role == resource.data.role
+        || (
+          isAdminUid(ws)
+          && (
+            (request.resource.data.role == 'admin' && userId in adminUidsAfter(ws))
+            || (
+              request.resource.data.role == 'teacher'
+              && !(userId in adminUidsAfter(ws))
+              && adminUidsAfter(ws).size() >= 1
+            )
+          )
+        );
+    }
+
     match /workspaces/{ws}/settings/{docId} {
       allow read: if signedIn();
       allow create: if signedIn()
         && docId == 'config'
         && request.resource.data.adminUids == [request.auth.uid]
+        && request.resource.data.keys().hasOnly(['adminUids'])
         && !exists(settingsPath(ws));
-      allow update: if isAdminUid(ws) && request.resource.data.adminUids is list;
+      allow update: if isAdminUid(ws)
+        && request.resource.data.keys().hasOnly(['adminUids'])
+        && request.resource.data.adminUids is list
+        && request.resource.data.adminUids.size() >= 1;
       allow delete: if false;
     }
 
@@ -71,13 +100,15 @@ service cloud.firestore {
           (request.resource.data.role == 'admin' && isAdminUid(ws))
           || (request.resource.data.role == 'teacher' && !isAdminUid(ws))
         );
-      allow update: if isAdminUid(ws)
-        || (
-          signedIn()
-          && request.auth.uid == userId
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.role in ['admin', 'teacher']
-          && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'photoURL', 'role'])
+      allow update: if memberFieldsOk()
+        && roleChangeOk(ws, userId)
+        && (
+          isAdminUid(ws)
+          || (
+            signedIn()
+            && request.auth.uid == userId
+            && request.resource.data.role == resource.data.role
+          )
         );
       allow delete: if isAdminUid(ws);
     }

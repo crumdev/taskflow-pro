@@ -65,6 +65,21 @@ export function renderProjectNav(projects: Project[], tasks: Task[], activeId: s
   }).join('');
 }
 
+export function renderStaffRoles(members: Member[], lastAdminUid: string | null): string {
+  return members.map((member) => {
+    const selectId = `role-select-${member.uid}`;
+    const locked = lastAdminUid === member.uid;
+    return `
+      <div class="rounded-xl border border-slate-300 px-2 py-2 dark:border-slate-600">
+        <label for="${escapeHTML(selectId)}" class="block text-xs font-semibold text-slate-800 dark:text-slate-100">Role for ${escapeHTML(member.name)}</label>
+        <select id="${escapeHTML(selectId)}" data-role-member="${escapeHTML(member.uid)}" class="mt-1 min-h-11 w-full rounded-xl border border-slate-400 bg-white px-2 text-sm dark:bg-surface-950" ${locked ? 'aria-describedby="staff-roles-status"' : ''}>
+          <option value="admin" ${member.role === 'admin' ? 'selected' : ''}>Admin</option>
+          <option value="teacher" ${member.role === 'teacher' ? 'selected' : ''}>Teacher</option>
+        </select>
+      </div>`;
+  }).join('');
+}
+
 export function renderStaffList(members: Member[], tasks: Task[], activeUid: string): string {
   return members.map((member) => {
     const open = tasks.filter((task) => task.assigneeUid === member.uid && task.status !== 'done').length;

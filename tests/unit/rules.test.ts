@@ -20,4 +20,12 @@ describe('firestoreRulesForDomain', () => {
     expect(rules).not.toContain('|| true');
     expect(rules).toContain('yourschool\\.org');
   });
+
+  it('lets an admin change roles and keeps at least one admin uid', () => {
+    const rules = firestoreRulesForDomain('oakridge.edu');
+    expect(rules).toContain('adminUids.size() >= 1');
+    expect(rules).toContain('getAfter(settingsPath(ws))');
+    expect(rules).toContain("request.resource.data.role == 'teacher'");
+    expect(rules).toContain("hasOnly(['adminUids'])");
+  });
 });
