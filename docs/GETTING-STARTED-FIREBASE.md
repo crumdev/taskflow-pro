@@ -1,0 +1,217 @@
+# Getting started with TaskFlow on Firebase
+
+This guide is for a school office, not for a software team. It puts TaskFlow on the internet using a free Firebase plan. The site, the shared task list, and Google sign-in are all $0 if you stay on the Spark plan and do not add a credit card.
+
+You will click through the Firebase website. A tech helper at the school (or a patient colleague) runs three commands on a computer. Those steps are marked **Tech helper**.
+
+When you are done, staff open a web address that ends in `.web.app`, sign in with their school Google account, and see the same tasks.
+
+## What this costs
+
+**$0.** Spark does not ask for a billing account. If the school goes over a free limit, that one feature pauses until the next reset. You are not charged. Do not click **Upgrade**, **Blaze**, or **Modify plan**, and do not attach a credit card.
+
+These are the free limits that matter for a school, from Firebase's own pricing pages as of December 2026. Google changes them. The current list is at [firebase.google.com/pricing](https://firebase.google.com/pricing).
+
+| Piece | Free allowance | What happens if you pass it |
+| --- | --- | --- |
+| Hosting storage | 10 GB of site files | You cannot publish a new copy until old copies are deleted, or you upgrade |
+| Hosting traffic | 10 GB sent to visitors per month | The site can be turned off until the next month |
+| Firestore storage | 1 GB of tasks | Writes stop until you are back under the limit or you upgrade |
+| Firestore reads | 50,000 per day | Reads pause until the next day (the day resets around midnight Pacific time) |
+| Firestore writes | 20,000 per day | Same as reads |
+| Firestore deletes | 20,000 per day | Same as reads |
+| Firestore download | 10 GB per month | Pauses until the next month |
+| Google sign-in | Included | Personal phone-number sign-in is not included. Do not turn that on |
+
+One Firebase project gets one free Firestore database. A normal school task board stays inside these numbers. Do not turn on backups, point-in-time recovery, or text-message sign-in. Those ask you to add billing.
+
+## Before you start
+
+- A Google account that belongs to the school, such as `you@yourschool.org`. Not a personal `@gmail.com` account. The Firebase project should live in the school's Google Workspace.
+- The school's email ending, such as `yourschool.org`. You will type it in two places.
+- About 45 minutes the first time.
+- **Tech helper:** [Node.js 22](https://nodejs.org/) installed. In a terminal, `node -v` should print `v22` or newer.
+
+## 1. Create the Firebase project on the free plan
+
+1. Open a private browser window so you are not signed into a personal Gmail by accident.
+2. Go to [console.firebase.google.com](https://console.firebase.google.com/).
+3. Look at the round picture in the corner. It must be the school account. If it is a personal Gmail, switch accounts before you continue. A project created under a personal account does not belong to the school.
+4. Click **Add project** (or **Create a project**).
+5. Name it something staff will recognize, such as `Oakridge TaskFlow`.
+6. If it asks about Google Analytics, turn it **off**. TaskFlow does not need it, and turning it off keeps extra visitor data out of the project.
+7. Click through until the project exists. Do not add a billing account if a screen offers one.
+
+**What success looks like:** You are on the project home page. The plan says **Spark**. There is no billing account. An **Upgrade** button may be visible. Leave it alone.
+
+**If something else happens:**
+
+- The page asks for a credit card. Cancel. You are being moved to the Blaze plan. Start again and decline billing.
+- You cannot see **Add project**. You are probably signed into an account that is not allowed to create projects. Try the school account, or ask the Workspace admin to allow Firebase.
+
+Write down the **Project ID**. It is not always the same as the name you typed. Open the gear icon, **Project settings**, and copy **Project ID**. It looks like `oakridge-taskflow`. You need it in step 3.
+
+## 2. Turn on the database and publishing
+
+### Database
+
+1. In the left menu, open **Build**, then **Firestore Database**.
+2. Click **Create database**.
+3. If it asks for an edition, choose the standard one.
+4. Start in **production mode**. That locks the database until your rules are published. That is what you want.
+5. Choose a location close to the school, such as a US region if the school is in the US. **You cannot change this later.**
+6. Click **Enable** and wait.
+
+**What success looks like:** An empty database page. No error about billing.
+
+**Do not turn on** backups or point-in-time recovery. Those require a paid plan.
+
+### Publishing (Hosting)
+
+You can open **Build**, then **Hosting**, and click **Get started**. If a wizard tells you to install tools, you can close it. The tech helper publishes the site from the computer in the next step. Opening Hosting once is enough to show it in the menu.
+
+**What success looks like:** The Hosting page loads. It may say you have not published yet. That is fine.
+
+### Sign-in method
+
+Do this before the first real sign-in, so staff are not blocked.
+
+1. Open **Build**, then **Authentication**.
+2. Click **Get started** if you see it.
+3. Open **Sign-in method**.
+4. Click **Google**, turn it **on**, pick a school support email, and save.
+5. Open the **Settings** tab (sometimes called **Authorized domains**).
+6. `localhost` should already be listed. After the first publish, also confirm these two are listed. Add them if they are missing:
+   - `YOUR-PROJECT-ID.web.app`
+   - `YOUR-PROJECT-ID.firebaseapp.com`
+
+Leave phone-number sign-in off. It is not free.
+
+**What success looks like:** Google is **Enabled**. The authorized-domain list includes `localhost` and, after step 3, your `.web.app` address.
+
+## 3. Put the page on the internet
+
+**Tech helper.** Everyone else can skip to step 4 after the helper sends you the web address.
+
+1. Install Node.js 22 if `node -v` is older or missing.
+2. Open a terminal in this project folder (the folder that contains `package.json`).
+3. Run:
+
+   ```bash
+   npm install
+   ```
+
+4. Open `.firebaserc` in a text editor. Replace `your-school-workspace` with the **Project ID** from step 1. Save.
+5. Open `firebase/firestore.rules`. Find this piece:
+
+   ```
+   .*@yourschool\.org$
+   ```
+
+   Change `yourschool` to the school's email ending. Keep the backslash before the dot. For Oakridge that line becomes:
+
+   ```
+   .*@oakridge\.org$
+   ```
+
+   Save. This is the lock that says only school email addresses may read or write tasks.
+
+6. In the terminal:
+
+   ```bash
+   npx firebase-tools login
+   ```
+
+   A browser opens. Sign in with the **same school account** you used in step 1. Then:
+
+   ```bash
+   npm run deploy
+   ```
+
+   That builds the single web page and publishes the page and the database rules.
+
+**What success looks like:** The terminal ends with a **Hosting URL** such as `https://oakridge-taskflow.web.app`. Open it. You see TaskFlow, sample tasks, and a **Demo Mode** badge. Nothing asks for a credit card.
+
+**If something else happens:**
+
+- `Failed to get Firebase project` or `invalid project id`. The id in `.firebaserc` does not match **Project settings**. Fix it and run `npm run deploy` again.
+- `Permission denied` or `HTTP 403`. The Google account in the terminal is not the one that owns the project. Run `npx firebase-tools logout`, then `npx firebase-tools login`, and pick the school account.
+- The browser file opened as `file://`. Google sign-in will not work that way. Use the `.web.app` address, or `npm run dev` from step 5.
+
+## 4. Connect Google sign-in to the school domain
+
+Still in the live site (`https://YOUR-PROJECT-ID.web.app`):
+
+1. In Firebase, open the gear, **Project settings**.
+2. Scroll to **Your apps**. If there is no web app, click the `</>` icon, nickname it `TaskFlow web`, and do not turn on Hosting again. Register the app.
+3. Copy the `firebaseConfig` block. It looks like this, with your project's values:
+
+   ```json
+   {
+     "apiKey": "AIzaSy...",
+     "authDomain": "YOUR-PROJECT-ID.firebaseapp.com",
+     "projectId": "YOUR-PROJECT-ID",
+     "storageBucket": "YOUR-PROJECT-ID.appspot.com",
+     "messagingSenderId": "123456789",
+     "appId": "1:123456789:web:abcdef"
+   }
+   ```
+
+   These values identify your project. They are not a secret password, but do not replace them with made-up sample text.
+
+4. On the TaskFlow site, click **Demo Mode**.
+5. Paste the config into **Firebase Web App Config JSON**.
+6. **Allowed Google Workspace Domain:** type the school's email ending only, such as `yourschool.org`. No `@`, no `https://`.
+7. **Shared School Workspace ID:** type a short name the whole school will share, such as `oakridge-main`. Every device must use this same id or people will not see each other's tasks.
+8. Click **Save & Sign In with Google**.
+9. Choose the school Google account.
+
+**What success looks like:** The badge leaves Demo Mode. Your name shows in the header. You are the admin, because you are the first person to sign in. A personal `@gmail.com` account is turned away when the allowed domain is set.
+
+**If something else happens:**
+
+- The box still contains `AIzaSyYourApiKeyHere`. That is the blank template. Paste the real config from Project settings.
+- A message says this website address is not allowed, or the error mentions `unauthorized-domain`. In TaskFlow's setup window, copy the address shown there. In Firebase, go to **Authentication → Settings → Authorized domains**, click **Add domain**, and paste it. `localhost`, `YOUR-PROJECT-ID.web.app`, and `YOUR-PROJECT-ID.firebaseapp.com` should all be on the list. Then try sign-in again.
+- Firestore says **permission denied**. The rules were not published, or the domain in `firebase/firestore.rules` does not match the email you signed in with. Fix the rules file and run `npm run deploy` again.
+- Two staff members do not see the same tasks. Compare **Shared School Workspace ID** on both computers. They must match. Then sign out and back in.
+
+### How the domain lock works
+
+Firebase's Google button can *suggest* the school domain, but it does not fully block a personal Gmail account by itself. TaskFlow does that in two places:
+
+- The **Allowed Google Workspace Domain** box in the setup window. After sign-in, any email that does not end with `@that-domain` is signed back out.
+- The database rules in `firebase/firestore.rules`. Even if the page were changed, the database still refuses accounts outside that domain.
+
+Both places should name the same school domain.
+
+### Who is an admin
+
+The first person to sign in becomes the **admin**. Everyone who signs in after that starts as a **teacher**. Admins can delete departments and reset the workspace. Teachers can add and edit tasks. Both see the same staff task list.
+
+There is not yet a button inside TaskFlow to change someone's role. An admin can open **Firestore Database**, then `workspaces`, the workspace id, `members`, and that person, and set `role` to `admin` or `teacher`.
+
+TaskFlow is a staff to-do board: schedules, drills, orders, and the work the office shares.
+
+## 5. Try it on your own computer first
+
+**Tech helper**, or anyone who installed Node.js:
+
+```bash
+npm install
+npm run dev
+```
+
+**What success looks like:** A browser opens to a local address (usually `http://localhost:5173`). Sample tasks are on the board. You can click **Demo Mode**, pick a name under **Preview Staff Sign-In**, and see **My Tasks** change. No Firebase project is required for this preview.
+
+`npm test` runs the automated checks. `npm run build` rewrites `taskflow-pro.html`, which is the single file the deploy publishes.
+
+Stop the local site with Ctrl+C in the terminal.
+
+## A good first day
+
+- [ ] Project plan says Spark, and no card is on file.
+- [ ] The `.web.app` address opens TaskFlow.
+- [ ] You can sign in with your school account.
+- [ ] A personal Gmail account is refused.
+- [ ] A second school account, using the same workspace id, sees a task you add.
+- [ ] That second account is a teacher: they can add a task, and they cannot delete a department.

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskFlow — School Staff Workspace</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%234f46e5'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-surface-950 dark:text-slate-50 min-h-screen">
+  <a href="#workspace-container" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">Skip to tasks</a>
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
+
+  <div class="flex min-h-screen">
+    <div id="sidebar-backdrop" class="fixed inset-0 z-30 bg-slate-950/60 hidden" data-action="close-sidebar"></div>
+    <aside id="sidebar" class="fixed lg:static z-40 inset-y-0 left-0 w-72 bg-white dark:bg-surface-900 border-r border-slate-300 dark:border-slate-700 flex flex-col" aria-label="Workspace">
+      <div class="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-700">
+        <div>
+          <p class="font-bold leading-none">TaskFlow</p>
+          <p class="text-xs text-slate-700 dark:text-slate-200">School Staff Workspace</p>
+        </div>
+        <button type="button" data-action="close-sidebar" class="lg:hidden min-h-11 min-w-11 rounded-xl text-slate-900 dark:text-slate-50" aria-label="Close sidebar">×</button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-3 space-y-4" tabindex="0" aria-label="Sections">
+        <div>
+          <p class="px-2 text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Smart Views</p>
+          <nav id="smart-views-nav" class="mt-2 space-y-1" aria-label="Smart Views">
+            <button type="button" data-action="select-filter" data-filter-type="smart" data-filter-value="my" class="nav-smart min-h-11 w-full flex items-center justify-between rounded-xl px-3 text-sm font-medium text-slate-900 dark:text-slate-50">
+              <span>My Tasks</span><span id="count-my">0</span>
+            </button>
+            <button type="button" data-action="select-filter" data-filter-type="smart" data-filter-value="all" class="nav-smart min-h-11 w-full flex items-center justify-between rounded-xl px-3 text-sm font-medium text-slate-900 dark:text-slate-50">
+              <span>All Tasks</span><span id="count-all">0</span>
+            </button>
+            <button type="button" data-action="select-filter" data-filter-type="smart" data-filter-value="today" class="nav-smart min-h-11 w-full flex items-center justify-between rounded-xl px-3 text-sm font-medium text-slate-900 dark:text-slate-50">
+              <span>Today</span><span id="count-today">0</span>
+            </button>
+            <button type="button" data-action="select-filter" data-filter-type="smart" data-filter-value="upcoming" class="nav-smart min-h-11 w-full flex items-center justify-between rounded-xl px-3 text-sm font-medium text-slate-900 dark:text-slate-50">
+              <span>Upcoming</span><span id="count-upcoming">0</span>
+            </button>
+            <button type="button" data-action="select-filter" data-filter-type="smart" data-filter-value="high" class="nav-smart min-h-11 w-full flex items-center justify-between rounded-xl px-3 text-sm font-medium text-slate-900 dark:text-slate-50">
+              <span>High Priority</span><span id="count-high">0</span>
+            </button>
+          </nav>
+        </div>
+        <div>
+          <div class="px-2 flex items-center justify-between">
+            <p class="text-xs font-bold uppercase text-slate-700 dark:text-slate-200">School Departments</p>
+            <button type="button" data-action="open-project-modal" data-requires="staff" class="min-h-11 rounded-xl px-3 text-sm font-semibold text-indigo-800 dark:text-indigo-200"><span>New</span></button>
+          </div>
+          <div id="projects-nav" class="mt-1 space-y-1"></div>
+        </div>
+        <div>
+          <div class="px-2 flex items-center justify-between">
+            <p class="text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Staff Directory</p>
+            <span id="staff-count-badge" class="text-xs text-slate-700 dark:text-slate-200">0</span>
+          </div>
+          <div id="staff-directory-list" class="mt-1 space-y-1"></div>
+        </div>
+      </div>
+      <div class="p-3 border-t border-slate-200 dark:border-slate-700">
+        <button type="button" data-action="open-sync" class="w-full min-h-11 rounded-xl border border-slate-300 dark:border-slate-600 px-3 text-left">
+          <span id="sidebar-sync-dot" class="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 mr-2"></span>
+          <span id="sidebar-sync-title" class="text-sm font-semibold text-slate-900 dark:text-slate-50">Local Demo Mode</span>
+          <span id="sidebar-sync-subtitle" class="block text-xs text-slate-700 dark:text-slate-200">Click to set up Google sign-in</span>
+        </button>
+      </div>
+    </aside>
+
+    <main id="main" class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 px-4 border-b border-slate-300 dark:border-slate-700 bg-white/90 dark:bg-surface-900/90 flex items-center justify-between gap-2 overflow-hidden">
+        <div class="flex items-center gap-2 min-w-0 shrink-0">
+          <button type="button" data-action="open-sidebar" class="lg:hidden min-h-11 min-w-11 shrink-0 rounded-xl text-slate-900 dark:text-slate-50" aria-label="Open menu">☰</button>
+          <h1 id="current-view-title" class="text-lg font-bold truncate text-slate-950 dark:text-white max-w-[9rem] sm:max-w-none">All School Tasks</h1>
+          <span id="current-view-badge" class="hidden sm:inline text-xs font-semibold text-slate-800 dark:text-slate-100"></span>
+        </div>
+        <div class="flex items-center gap-2 min-w-0 max-w-[58%] overflow-x-auto">
+          <label class="sr-only" for="search-input">Search tasks...</label>
+          <input id="search-input" type="search" placeholder="Search tasks... ( / )" class="hidden md:block w-56 min-h-11 rounded-xl border border-slate-400 bg-white dark:bg-surface-950 px-3 text-sm text-slate-950 dark:text-slate-50" />
+          <div class="hidden sm:flex rounded-xl border border-slate-400 p-0.5">
+            <button type="button" id="btn-view-board" data-action="set-view" data-view="board" class="min-h-11 rounded-lg px-3 text-xs font-semibold"><span>Board</span></button>
+            <button type="button" id="btn-view-list" data-action="set-view" data-view="list" class="min-h-11 rounded-lg px-3 text-xs font-semibold"><span>List</span></button>
+          </div>
+          <button type="button" id="topbar-sync-badge" data-action="open-sync" class="min-h-11 rounded-xl border border-amber-700 px-3 text-xs font-semibold text-amber-950 dark:text-amber-100">
+            <span id="topbar-sync-label">Demo Mode</span>
+          </button>
+          <div id="header-auth-container" class="flex items-center"></div>
+          <button type="button" data-action="toggle-theme" aria-label="Toggle Theme" class="min-h-11 min-w-11 rounded-xl border border-slate-400 text-slate-950 dark:text-amber-200">☀</button>
+        </div>
+      </header>
+
+      <div class="md:hidden px-4 pt-3">
+        <label class="sr-only" for="mobile-search-input">Search tasks</label>
+        <input id="mobile-search-input" type="search" placeholder="Search tasks..." class="w-full min-h-11 rounded-xl border border-slate-400 bg-white dark:bg-surface-950 px-3 text-sm" />
+      </div>
+
+      <div id="onboarding-banner" class="mx-4 mt-4 rounded-2xl border border-indigo-300 bg-indigo-50 text-indigo-950 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-50 p-4">
+        <h2 class="font-bold">Welcome — this stays on this computer for now</h2>
+        <p class="mt-1 text-sm">Add a task with the box at the top. Departments are the colored groups on the left. An admin can connect Google sign-in from the cloud button when the school is ready.</p>
+        <button type="button" data-action="dismiss-onboarding" class="mt-3 min-h-11 rounded-xl bg-indigo-800 px-4 text-sm font-semibold text-white">Got it</button>
+      </div>
+
+      <form id="quick-add-form" class="px-4 pt-4">
+        <div class="rounded-2xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-surface-900 p-2 flex flex-wrap gap-2">
+          <label class="sr-only" for="quick-add-title">Task Title</label>
+          <input id="quick-add-title" required placeholder="Add a new task... (Press 'N' to focus)" class="flex-1 min-w-[12rem] min-h-11 bg-transparent px-2 text-sm text-slate-950 dark:text-slate-50 outline-none" />
+          <select id="quick-add-project" aria-label="Select Project" class="min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-xs"></select>
+          <select id="quick-add-assignee" aria-label="Assign Staff Member" class="min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-xs"></select>
+          <label class="sr-only" for="quick-add-priority">Priority</label>
+          <select id="quick-add-priority" aria-label="Select Priority" class="min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-xs">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+          <label class="sr-only" for="quick-add-due">Due Date</label>
+          <input id="quick-add-due" type="date" aria-label="Due Date" class="min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-xs" />
+          <button type="submit" class="min-h-11 rounded-xl bg-indigo-700 px-4 text-sm font-semibold text-white">Add Task</button>
+        </div>
+      </form>
+
+      <div id="list-controls-bar" class="hidden px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-800 dark:text-slate-100">
+        <div class="flex items-center gap-2">
+          <span>Group by:</span>
+          <button type="button" id="group-status-btn" data-action="set-group" data-group="status" class="min-h-11 rounded-lg px-3 font-semibold">Status</button>
+          <button type="button" id="group-project-btn" data-action="set-group" data-group="project" class="min-h-11 rounded-lg px-3 font-semibold">Project</button>
+          <button type="button" id="group-assignee-btn" data-action="set-group" data-group="assignee" class="min-h-11 rounded-lg px-3 font-semibold">Assignee</button>
+        </div>
+        <label class="flex items-center gap-2">
+          <span>Sort by:</span>
+          <select id="list-sort-select" class="min-h-11 rounded-xl border border-slate-400 bg-white dark:bg-surface-950 px-2">
+            <option value="created">Newest First</option>
+            <option value="due">Due Date</option>
+            <option value="priority">Priority (Highest)</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="workspace-container" tabindex="0" aria-label="Tasks" class="flex-1 overflow-auto px-4 py-3"></div>
+    </main>
+  </div>
+
+  <div id="drawer-backdrop" class="fixed inset-0 z-40 bg-slate-950/50" hidden data-action="close-drawer"></div>
+  <aside id="task-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-heading" hidden class="fixed inset-y-0 right-0 z-50 w-full max-w-lg bg-white dark:bg-surface-900 border-l border-slate-300 dark:border-slate-700 flex flex-col">
+    <h2 id="drawer-heading" class="sr-only">Task details</h2>
+    <div class="h-16 px-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+      <button type="button" id="drawer-complete-btn" data-action="toggle-complete-drawer" class="min-h-11 rounded-xl border border-slate-400 px-3 text-sm font-semibold text-slate-950 dark:text-slate-50">
+        <span id="drawer-complete-text">Mark Complete</span>
+      </button>
+      <div class="flex items-center">
+        <button type="button" data-action="delete-task" data-requires="staff" class="min-h-11 min-w-11 rounded-xl text-rose-800 dark:text-rose-200" aria-label="Delete Task">🗑</button>
+        <button type="button" data-action="close-drawer" class="min-h-11 min-w-11 rounded-xl text-slate-900 dark:text-slate-50" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div id="drawer-body" class="flex-1 overflow-y-auto p-5 space-y-4">
+      <div>
+        <label for="drawer-title" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Task Title</label>
+        <input id="drawer-title" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-3 text-base font-bold text-slate-950 dark:text-slate-50" />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="drawer-project" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Department / Project</label>
+          <select id="drawer-project" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-sm"></select>
+        </div>
+        <div>
+          <label for="drawer-assignee" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Assignee</label>
+          <select id="drawer-assignee" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-sm"></select>
+        </div>
+        <div>
+          <label for="drawer-status" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Status</label>
+          <select id="drawer-status" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-sm">
+            <option value="todo">To Do</option>
+            <option value="inprogress">In Progress</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+        <div>
+          <label for="drawer-priority" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Priority</label>
+          <select id="drawer-priority" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-sm">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+        <div class="col-span-2">
+          <label for="drawer-due" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Due Date</label>
+          <input id="drawer-due" type="date" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-3 text-sm" />
+        </div>
+        <div>
+          <label for="drawer-recurrence" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Repeats</label>
+          <select id="drawer-recurrence" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-2 text-sm">
+            <option value="none">Does not repeat</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="drawer-tags" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Tags (comma-separated)</label>
+        <input id="drawer-tags" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-3 text-sm" />
+      </div>
+      <div>
+        <label for="drawer-notes" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Notes &amp; Description</label>
+        <textarea id="drawer-notes" rows="4" data-drawer-field class="mt-1 w-full rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 p-3 text-sm text-slate-950 dark:text-slate-50"></textarea>
+      </div>
+      <div class="border-t border-slate-200 dark:border-slate-700 pt-3">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Subtasks</p>
+          <span id="drawer-subtask-progress" class="text-sm font-semibold text-indigo-800 dark:text-indigo-200">0/0</span>
+        </div>
+        <div class="mt-2 h-2 rounded-full bg-slate-200 dark:bg-slate-700">
+          <div id="drawer-subtask-bar" class="h-full bg-indigo-600" style="width: 0%"></div>
+        </div>
+        <div id="drawer-subtasks-list" class="mt-3 space-y-1"></div>
+        <form id="subtask-form" class="mt-3 flex gap-2">
+          <label class="sr-only" for="new-subtask-input">Add a subtask...</label>
+          <input id="new-subtask-input" placeholder="Add a subtask..." class="flex-1 min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-3 text-sm" />
+          <button type="submit" class="min-h-11 rounded-xl bg-slate-800 px-4 text-sm font-semibold text-white">Add</button>
+        </form>
+      </div>
+    </div>
+    <div class="px-5 py-3 border-t border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 flex justify-between">
+      <span id="drawer-created-at"></span>
+      <span>Auto-saved</span>
+    </div>
+  </aside>
+
+  <div id="new-project-modal" role="dialog" aria-modal="true" aria-labelledby="project-heading" hidden class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+    <form id="new-project-form" class="w-full max-w-md rounded-2xl bg-white dark:bg-surface-900 p-6 text-slate-950 dark:text-slate-50">
+      <div class="flex items-center justify-between">
+        <h2 id="project-heading" class="text-base font-bold">New School Department</h2>
+        <button type="button" data-action="close-project-modal" class="min-h-11 min-w-11" aria-label="Close">×</button>
+      </div>
+      <label for="project-name-input" class="mt-4 block text-sm font-semibold">Department / Project Name</label>
+      <input id="project-name-input" required class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-3" />
+      <p class="mt-4 text-sm font-semibold">Color Tag</p>
+      <div id="project-color-picker" class="mt-2 flex gap-2"></div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" data-action="close-project-modal" class="min-h-11 rounded-xl px-4 text-sm font-semibold">Cancel</button>
+        <button type="submit" class="min-h-11 rounded-xl bg-indigo-700 px-4 text-sm font-semibold text-white">Create Department</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="sync-modal" role="dialog" aria-modal="true" aria-labelledby="sync-heading" hidden class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+    <div class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white dark:bg-surface-900 text-slate-950 dark:text-slate-50">
+      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-700">
+        <h2 id="sync-heading" class="text-base font-bold">Google sign-in and backup</h2>
+        <button type="button" data-action="close-sync" class="min-h-11 min-w-11" aria-label="Close">×</button>
+      </div>
+      <div class="space-y-4 overflow-y-auto p-5 text-sm">
+        <div id="modal-status-card" class="rounded-xl border border-amber-700 bg-amber-50 p-4 text-amber-950 dark:bg-amber-950 dark:text-amber-50">
+          <h3 id="modal-status-heading" class="font-bold">Local Demo Mode</h3>
+          <p id="modal-status-desc" class="mt-1">Running on this computer. Paste your school's Firebase config below when you are ready to share.</p>
+          <p id="modal-user-id-row" class="mt-2 hidden">Signed in as <span id="modal-user-id-val"></span></p>
+        </div>
+        <div id="auth-domain-helper-card" class="rounded-xl border border-slate-300 p-4 dark:border-slate-600">
+          <h3 id="auth-domain-helper-title" class="text-sm font-bold">Current website address</h3>
+          <p class="mt-1 text-slate-700 dark:text-slate-200">Google sign-in only works after this address is listed in Firebase under Authentication, Settings, Authorized domains.</p>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <code id="detected-origin-host" class="rounded-lg bg-slate-100 px-2 py-1 text-indigo-900 dark:bg-slate-800 dark:text-indigo-100">localhost</code>
+            <button type="button" data-action="copy-domain" class="min-h-11 rounded-lg bg-indigo-700 px-3 text-xs font-semibold text-white">Copy Domain</button>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+            <p>Testing on this computer before Google sign-in is connected?</p>
+            <div class="flex items-center gap-2">
+              <label class="sr-only" for="preview-staff-select">Preview staff</label>
+              <select id="preview-staff-select" class="min-h-11 rounded-lg border border-slate-400 bg-white dark:bg-surface-950 px-2 text-xs"></select>
+              <button type="button" data-action="preview-sign-in" class="min-h-11 rounded-lg bg-slate-800 px-3 text-xs font-semibold text-white">Preview Staff Sign-In</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label for="allowed-domain-input" class="font-semibold">Allowed Google Workspace Domain</label>
+            <input id="allowed-domain-input" placeholder="yourschool.org" class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 px-3 dark:bg-surface-950" />
+            <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">When this is filled in, personal @gmail.com accounts are turned away.</p>
+          </div>
+          <div>
+            <label for="workspace-id-input" class="font-semibold">Shared School Workspace ID</label>
+            <input id="workspace-id-input" placeholder="default-school" class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 px-3 font-mono text-xs dark:bg-surface-950" />
+            <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">People who use the same ID share one task list.</p>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between">
+            <label for="firebase-config-input" class="font-semibold">Firebase Web App Config JSON</label>
+            <button type="button" data-action="insert-sample" class="min-h-11 text-sm font-semibold text-indigo-800 dark:text-indigo-200">Insert Template</button>
+          </div>
+          <textarea id="firebase-config-input" rows="5" class="mt-1 w-full rounded-xl border border-slate-400 bg-slate-50 p-3 font-mono text-xs dark:bg-surface-950" placeholder='{"apiKey":"AIzaSy...","projectId":"your-school"}'></textarea>
+          <div class="mt-2 flex flex-wrap justify-between gap-2">
+            <div class="flex gap-2">
+              <button type="button" data-action="reset-firebase" data-requires="admin" class="min-h-11 rounded-xl border border-slate-400 px-3 text-xs font-semibold">Reset to Demo Mode</button>
+              <button type="button" id="push-local-cloud-btn" data-action="push-cloud" hidden class="min-h-11 rounded-xl border border-emerald-700 px-3 text-xs font-semibold text-emerald-900 dark:text-emerald-100">Sync Local Data to Cloud</button>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" data-action="save-firebase" class="min-h-11 rounded-xl bg-slate-800 px-3 text-xs font-semibold text-white">Save Settings</button>
+              <button type="button" data-action="save-firebase" data-signin="true" class="min-h-11 rounded-xl bg-indigo-700 px-3 text-xs font-semibold text-white">Save &amp; Sign In with Google</button>
+            </div>
+          </div>
+        </div>
+        <div class="rounded-xl border border-slate-300 p-4 dark:border-slate-600">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase text-indigo-800 dark:text-indigo-200">Firestore security rules</h3>
+            <button type="button" data-action="copy-rules" class="min-h-11 rounded-lg px-3 text-xs font-semibold text-indigo-800 dark:text-indigo-200">Copy Rules</button>
+          </div>
+          <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">An admin pastes these rules into Firebase, Firestore, Rules. Only signed-in staff from the school domain can read or write tasks.</p>
+          <pre id="firestore-rules-code" tabindex="0" aria-label="Firestore security rules" class="mt-2 max-h-48 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-emerald-200"></pre>
+        </div>
+        <div class="flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+          <button type="button" data-action="export-json" class="min-h-11 flex-1 rounded-xl border border-slate-400 px-3 text-xs font-semibold">Export JSON Backup</button>
+          <label class="min-h-11 flex-1 inline-flex items-center justify-center rounded-xl border border-slate-400 px-3 text-xs font-semibold cursor-pointer">
+            <span>Import JSON File</span>
+            <input id="import-json-input" type="file" accept="application/json,.json" class="sr-only" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

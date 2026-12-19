@@ -1,0 +1,22 @@
+name: Deploy Firebase
+
+# Optional. Schools can deploy from a computer with `npm run deploy`
+# after `npx firebase-tools login`. This workflow is only for a tech
+# helper who has already created FIREBASE_TOKEN and FIREBASE_PROJECT_ID.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx --yes firebase-tools deploy --only hosting,firestore:rules --project "${{ secrets.FIREBASE_PROJECT_ID }}" --non-interactive
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
