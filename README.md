@@ -37,7 +37,7 @@ Publishes the HTML file, `sw.js`, and `firebase/firestore.rules` to the Firebase
 
 TypeScript in `src/` is the source. Vite bundles the board into one self-contained HTML file so a school can host it without a Node server. `sw.js` sits beside that file so the board can open offline after the first visit. Tailwind is built into the HTML file. The Firebase SDK is downloaded only after a web config is available. The repo does not contain a real API key.
 
-Roles are admin and faculty. Admins can delete departments, reset the workspace, and change staff roles. The last admin cannot be demoted. The same split is in the Firestore rules. A member saved earlier as `teacher` is treated as faculty. Why those choices were made is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
+Roles are admin and faculty. Admins can delete departments, reset the workspace, and change staff roles. The last admin cannot be demoted. Admin and faculty can archive done tasks and restore them. Only an admin can permanently delete an archived task. The same split is in the Firestore rules. A member saved earlier as `teacher` is treated as faculty. Why those choices were made is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
 
 This board is for staff tasks and to-dos.
 
@@ -70,3 +70,4 @@ The emulator cannot finish a real Google sign-in. After `npm run deploy`, open t
 - [ ] After one visit, the site still opens with the network turned off.
 - [ ] A task with a due date can be added to Google Calendar and downloaded as `.ics`.
 - [ ] Print preview shows the current filter grouped by department.
+- [ ] Archive done tasks asks for confirmation, shows the count, and moves those tasks to Archived. Restore brings a task back. Only an admin can permanently delete an archived task.

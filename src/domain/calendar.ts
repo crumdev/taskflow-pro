@@ -93,6 +93,8 @@ export function buildIcsCalendar(task: Task, options: { stamp?: string } = {}): 
   return `${lines.map(foldIcsLine).join('\r\n')}\r\n`;
 }
 
+const ARCHIVED = 'Archived tasks cannot be exported to a calendar.';
+
 export function calendarExportForTask(task: Task): {
   enabled: boolean;
   googleUrl: string | null;
@@ -100,6 +102,9 @@ export function calendarExportForTask(task: Task): {
   filename: string | null;
   reason: string;
 } {
+  if (task.archived === true) {
+    return { enabled: false, googleUrl: null, ics: null, filename: null, reason: ARCHIVED };
+  }
   const googleUrl = googleCalendarUrl(task);
   const ics = buildIcsCalendar(task);
   if (!googleUrl || !ics) {

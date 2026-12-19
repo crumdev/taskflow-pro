@@ -25,8 +25,16 @@ export function canCreateDepartment(role: Role): boolean {
   return role === 'admin' || role === 'faculty';
 }
 
-export function canDeleteTask(role: Role): boolean {
+export function canArchiveTask(role: Role): boolean {
   return role === 'admin' || role === 'faculty';
+}
+
+export function canRestoreTask(role: Role): boolean {
+  return role === 'admin' || role === 'faculty';
+}
+
+export function canDeleteTask(role: Role): boolean {
+  return role === 'admin';
 }
 
 /**

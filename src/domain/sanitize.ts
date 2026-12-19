@@ -49,6 +49,15 @@ export function sanitizeTask(input: unknown): Task | null {
     updatedBy: asString(raw.updatedBy, 'Local Staff'),
     recurrence: oneOf(raw.recurrence, RECURRENCES, 'none'),
     createdByUid: asString(raw.createdByUid),
+    ...(raw.archived === true
+      ? {
+          archived: true,
+          archivedAt: typeof raw.archivedAt === 'number' && Number.isFinite(raw.archivedAt) ? raw.archivedAt : 0,
+          archivedBy: asString(raw.archivedBy),
+        }
+      : raw.archived === false
+        ? { archived: false }
+        : {}),
   };
 }
 

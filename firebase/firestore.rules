@@ -45,8 +45,30 @@ service cloud.firestore {
     function taskFieldsOk() {
       return request.resource.data.keys().hasOnly([
         'id', 'title', 'status', 'priority', 'projectId', 'assigneeUid', 'dueDate',
-        'tags', 'notes', 'subtasks', 'createdAt', 'updatedBy', 'recurrence', 'createdByUid'
-      ]);
+        'tags', 'notes', 'subtasks', 'createdAt', 'updatedBy', 'recurrence', 'createdByUid',
+        'archived', 'archivedAt', 'archivedBy'
+      ])
+        && (
+          !('archived' in request.resource.data)
+          || request.resource.data.archived is bool
+        )
+        && (
+          !('archivedAt' in request.resource.data)
+          || request.resource.data.archivedAt is number
+        )
+        && (
+          !('archivedBy' in request.resource.data)
+          || request.resource.data.archivedBy is string
+        )
+        && (
+          !('archived' in request.resource.data)
+          || request.resource.data.archived == false
+          || (
+            request.resource.data.archived == true
+            && request.resource.data.archivedAt is number
+            && request.resource.data.archivedBy is string
+          )
+        );
     }
 
     function memberFieldsOk() {
@@ -161,7 +183,7 @@ service cloud.firestore {
     match /workspaces/{ws}/tasks/{taskId} {
       allow read: if isStaff(ws);
       allow create, update: if isStaff(ws) && taskFieldsOk();
-      allow delete: if isStaff(ws);
+      allow delete: if isAdminUid(ws) && isStaff(ws);
     }
   }
 }

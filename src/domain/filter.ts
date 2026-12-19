@@ -14,6 +14,9 @@ const STATUS_GROUPS: { key: Task['status']; label: string }[] = [
 ];
 
 function matchesView(task: Task, input: FilterInput): boolean {
+  const archived = task.archived === true;
+  if (input.filterType === 'smart' && input.filterValue === 'archived') return archived;
+  if (archived) return false;
   if (input.filterType === 'project') return task.projectId === input.filterValue;
   if (input.filterType === 'assignee') return task.assigneeUid === input.filterValue;
 

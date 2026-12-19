@@ -37,6 +37,20 @@ describe('foldIcsLine', () => {
   });
 });
 
+describe('calendarExportForTask', () => {
+  it('disables calendar export for an archived task', () => {
+    const exported = calendarExportForTask(task({
+      id: 'archived-due',
+      title: 'Archived drill',
+      dueDate: '2026-12-15',
+      archived: true,
+    }));
+    expect(exported.enabled).toBe(false);
+    expect(exported.googleUrl).toBeNull();
+    expect(exported.ics).toBeNull();
+  });
+});
+
 describe('googleCalendarUrl', () => {
   it('builds an all-day Google Calendar template URL for the due date', () => {
     const url = googleCalendarUrl(dueTask);

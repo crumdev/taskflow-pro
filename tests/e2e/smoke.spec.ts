@@ -181,7 +181,7 @@ test('edits a task in the drawer, updates subtask progress, and deletes it', asy
   await expect(page.locator('#drawer-assignee')).toHaveValue('staff-david');
   await expect(page.locator('#drawer-priority')).toHaveValue('urgent');
 
-  await page.getByRole('button', { name: 'Delete Task' }).click();
+  await page.getByRole('button', { name: 'Archive task' }).click();
   await expect(page.getByText('Updated bell schedule roster')).toHaveCount(0);
 });
 

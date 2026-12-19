@@ -40,6 +40,15 @@ describe('getFilteredTasks', () => {
   it('filters smart views', () => {
     expect(filter({ tasks, filterValue: 'my' }).map((item) => item.id)).toEqual(['mine']);
     expect(filter({ tasks, filterValue: 'all' }).map((item) => item.id)).toEqual(tasks.map((item) => item.id));
+  });
+
+  it('hides archived tasks from the board filters', () => {
+    const withArchived = [
+      ...tasks,
+      task({ id: 'archived-done', title: 'Archived drill', status: 'done', archived: true }),
+    ];
+    expect(filter({ tasks: withArchived, filterValue: 'all' }).map((item) => item.id)).toEqual(tasks.map((item) => item.id));
+    expect(filter({ tasks: withArchived, filterValue: 'archived' }).map((item) => item.id)).toEqual(['archived-done']);
     expect(filter({ tasks, filterValue: 'today' }).map((item) => item.id)).toEqual(['mine', 'elena']);
     expect(filter({ tasks, filterValue: 'upcoming' }).map((item) => item.id)).toEqual(['later', 'family']);
     expect(filter({ tasks, filterValue: 'high' }).map((item) => item.id)).toEqual(['mine', 'elena']);

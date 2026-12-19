@@ -18,6 +18,8 @@ TaskFlow is a staff task board for a school. It has to stay cheap to host and us
 
 **Print briefing.** Printing shows the current filter as a compact list grouped by department, with title, assignee, due date, status, and the print date. Buttons, menus, and drawers stay off the printed page.
 
+**Archive done tasks.** Staff can archive one task, or archive every done task on the board after a confirm that shows the count. Bulk archive ignores the current filter, because several smart views hide done tasks. Archived tasks stay in Firestore with `archived`, `archivedAt`, and `archivedBy`, and they leave the board, filters, counts, print view, and calendar exports. Admin and faculty can restore. Only an admin can permanently delete an archived task.
+
 **Automated Firebase checks.** GitHub Actions runs the Firebase Local Emulator Suite for Auth and Firestore. Those tests cover the security rules and two-window sync. Real Google sign-in and domain rejection on the live project are still checked by hand each release.
 
 **Accessibility.** The shell uses real buttons, labels, and dialogs. Automated checks use axe-core with the WCAG 2.0, 2.1, and 2.2 A/AA tags. axe does not cover every WCAG 2.2 criterion. Touch targets for icon buttons are 44px. On a phone, the header scrolls instead of covering the menu button.

@@ -40,6 +40,23 @@ describe('sanitizeTask', () => {
     expect(clean && 'audience' in clean).toBe(false);
   });
 
+  it('keeps archive fields and drops unknown extras', () => {
+    const clean = sanitizeTask({
+      id: 't-arch',
+      title: 'Archived drill',
+      archived: true,
+      archivedAt: 42,
+      archivedBy: 'staff-david',
+      extra: 'nope',
+    });
+    expect(clean).toMatchObject({
+      archived: true,
+      archivedAt: 42,
+      archivedBy: 'staff-david',
+    });
+    expect(clean && 'extra' in clean).toBe(false);
+  });
+
   it('rejects a status or repeat value outside the known sets', () => {
     const clean = sanitizeTask({
       id: 't2',
