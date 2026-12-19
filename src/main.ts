@@ -1,3 +1,4 @@
+import { calendarExportForTask } from './domain/calendar';
 import { getTodayISO } from './domain/dates';
 import { escapeHTML } from './domain/escape';
 import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
@@ -400,6 +401,7 @@ function populateDrawer(task: Task): void {
   }
   const complete = $('drawer-complete-text');
   if (complete) complete.textContent = task.status === 'done' ? 'Completed' : 'Mark Complete';
+  updateCalendarActions(task);
   const editable = canEditTasks(role());
   document.querySelectorAll<HTMLElement>('#drawer-body input, #drawer-body select, #drawer-body textarea, #subtask-form button, #drawer-complete-btn').forEach((element) => {
     (element as HTMLInputElement).disabled = !editable && element.id !== 'drawer-title' ? !editable : !editable;
@@ -419,6 +421,44 @@ function refreshSubtasks(): void {
   bar.style.width = `${stats.percent}%`;
 }
 
+function updateCalendarActions(task: Task): void {
+  const exported = calendarExportForTask(task);
+  const google = document.getElementById('drawer-google-calendar') as HTMLAnchorElement | null;
+  const download = document.getElementById('drawer-ics-download') as HTMLButtonElement | null;
+  const status = $('drawer-calendar-status');
+  if (google) {
+    if (exported.enabled && exported.googleUrl) {
+      google.hidden = false;
+      google.href = exported.googleUrl;
+      google.removeAttribute('aria-disabled');
+    } else {
+      google.hidden = true;
+      google.removeAttribute('href');
+    }
+  }
+  if (download) download.disabled = !exported.enabled;
+  if (status) status.textContent = exported.reason;
+}
+
+function downloadActiveIcs(): void {
+  const task = activeTask();
+  if (!task) return;
+  const exported = calendarExportForTask(task);
+  if (!exported.enabled || !exported.ics || !exported.filename) {
+    showToast(exported.reason);
+    return;
+  }
+  const blob = new Blob([exported.ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = exported.filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function saveDrawer(): void {
   const task = activeTask();
   if (!task || !canEditTasks(role())) return;
@@ -435,6 +475,7 @@ function saveDrawer(): void {
   task.updatedBy = state.currentUser?.name || 'Local Staff';
   persist();
   renderWorkspace();
+  updateCalendarActions(task);
   void syncTask(task);
 }
 
@@ -946,6 +987,7 @@ function onClick(event: MouseEvent): void {
     const task = state.tasks.find((item) => item.id === taskId);
     if (task) setTaskStatus(task, task.status === 'done' ? 'todo' : 'done');
   } else if (action === 'close-drawer') closeDrawer();
+  else if (action === 'download-ics') downloadActiveIcs();
   else if (action === 'delete-task') deleteActiveTask();
   else if (action === 'toggle-complete-drawer') {
     const task = activeTask();

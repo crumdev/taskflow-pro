@@ -191,6 +191,11 @@
         <div class="col-span-2">
           <label for="drawer-due" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Due Date</label>
           <input id="drawer-due" type="date" data-drawer-field class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 dark:bg-surface-950 px-3 text-sm" />
+          <div id="drawer-calendar-actions" class="mt-3 flex flex-wrap gap-2">
+            <a id="drawer-google-calendar" class="min-h-11 inline-flex items-center rounded-xl border border-slate-400 px-3 text-sm font-semibold text-indigo-800 dark:text-indigo-200" href="https://calendar.google.com/calendar/render" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a>
+            <button type="button" id="drawer-ics-download" data-action="download-ics" class="min-h-11 rounded-xl border border-slate-400 px-3 text-sm font-semibold">Download .ics</button>
+          </div>
+          <p id="drawer-calendar-status" class="mt-2 text-xs text-slate-700 dark:text-slate-200" role="status"></p>
         </div>
         <div>
           <label for="drawer-recurrence" class="block text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Repeats</label>
