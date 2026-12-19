@@ -2,6 +2,7 @@ import { calendarExportForTask } from './domain/calendar';
 import { getTodayISO } from './domain/dates';
 import { escapeHTML } from './domain/escape';
 import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
+import { briefingRows, formatPrintDate } from './domain/print';
 import { spawnNextOccurrence } from './domain/recurrence';
 import { LAST_ADMIN_MESSAGE, applyRoleChange, isLastAdmin } from './domain/role-change';
 import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canManageRoles, canResetWorkspace, effectiveRole } from './domain/roles';
@@ -21,7 +22,7 @@ import {
   type CloudHandles,
   type FirebaseConfig,
 } from './firebase/client';
-import { renderBoard, renderHeaderAuth, renderList, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
+import { renderBoard, renderHeaderAuth, renderList, renderPrintBriefing, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
 
 const PROJECT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6'];
 
@@ -288,6 +289,21 @@ function renderWorkspace(): void {
     const groups = groupTasks(tasks, state.listGroupBy, state.projects, state.members);
     container.innerHTML = renderList(groups, state.projects, state.members, getTodayISO(), state.listGroupBy);
   }
+  renderPrintBriefingIfNeeded(tasks);
+}
+
+function renderPrintBriefingIfNeeded(tasks = sortTasks(filteredTasks(), state.listSortBy)): void {
+  const briefing = $('print-briefing');
+  if (!briefing) return;
+  if (!window.matchMedia('print').matches) {
+    briefing.innerHTML = '';
+    return;
+  }
+  briefing.innerHTML = renderPrintBriefing(
+    briefingRows({ tasks, projects: state.projects, members: state.members }),
+    viewTitle(),
+    formatPrintDate(new Date()),
+  );
 }
 
 function renderChrome(): void {
@@ -1081,4 +1097,6 @@ bind();
 initTheme();
 loadLocal();
 renderChrome();
+window.matchMedia('print').addEventListener('change', () => renderPrintBriefingIfNeeded());
+window.addEventListener('beforeprint', () => renderPrintBriefingIfNeeded());
 void initFirebase(false);

@@ -1,5 +1,6 @@
 import { formatDueDate } from '../domain/dates';
 import { escapeHTML, safeCssColor } from '../domain/escape';
+import type { BriefingGroup } from '../domain/print';
 import type { ListGroupBy, Member, Priority, Project, Task, TaskGroup, TaskStatus } from '../domain/types';
 import { subtaskProgress } from '../domain/tasks';
 
@@ -181,6 +182,35 @@ export function renderSubtasks(task: Task): string {
       <span class="flex-1 text-sm text-slate-900 dark:text-slate-50 ${subtask.done ? 'line-through' : ''}">${escapeHTML(subtask.title)}</span>
       <button type="button" data-action="delete-subtask" data-subtask-id="${escapeHTML(subtask.id)}" aria-label="${escapeHTML(`Delete subtask ${subtask.title}`)}" class="min-h-11 min-w-11 rounded-xl text-rose-800 dark:text-rose-200">×</button>
     </div>`).join('');
+}
+
+export function renderPrintBriefing(groups: BriefingGroup[], viewTitle: string, printDate: string): string {
+  const body = groups.length === 0
+    ? '<p>No tasks match the current filter.</p>'
+    : groups.map((group) => `
+        <section class="print-group">
+          <h2>${escapeHTML(group.label)}</h2>
+          <table>
+            <thead>
+              <tr><th>Title</th><th>Assignee</th><th>Due date</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              ${group.rows.map((row) => `<tr>
+                <td>${escapeHTML(row.title)}</td>
+                <td>${escapeHTML(row.assignee)}</td>
+                <td>${escapeHTML(row.dueDate)}</td>
+                <td>${escapeHTML(row.status)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </section>`).join('');
+  return `
+    <header>
+      <h1>TaskFlow staff briefing</h1>
+      <p id="print-briefing-date">Printed ${escapeHTML(printDate)}</p>
+      <p>${escapeHTML(viewTitle)}</p>
+    </header>
+    ${body}`;
 }
 
 export function renderHeaderAuth(name: string, roleLabel: string): string {
