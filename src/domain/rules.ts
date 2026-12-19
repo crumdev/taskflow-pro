@@ -8,7 +8,7 @@ const SAFE_DOMAIN = /^[a-z0-9.-]+\.[a-z]{2,}$/;
 export function firestoreRulesForDomain(domain: string): string {
   const normalized = domain.trim().toLowerCase();
   const safe = SAFE_DOMAIN.test(normalized) ? normalized : 'yourschool.org';
-  const escaped = safe.replace(/\./g, '\\.');
+  const escaped = safe.replace(/\./g, '\\\\.');
 
   return `rules_version = '2';
 service cloud.firestore {

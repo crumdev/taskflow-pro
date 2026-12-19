@@ -15,6 +15,7 @@ import type { ListGroupBy, ListSortBy, Member, Priority, Project, Recurrence, Ro
 import {
   SAMPLE_API_KEY,
   connectFirebase,
+  configUsesEmulator,
   emailAllowed,
   normalizeDomain,
   roleForNewMember,
@@ -523,6 +524,92 @@ async function syncTask(task: Task): Promise<void> {
   }
 }
 
+async function syncProject(project: Project): Promise<void> {
+  if (!cloud || !state.cloudConnected) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; setDoc: Function };
+    await sdk.setDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'projects', project.id), project, { merge: true });
+  } catch (error) {
+    console.warn('Could not save this department to Firestore.', error);
+  }
+}
+
+async function deleteCloudTask(taskId: string): Promise<void> {
+  if (!cloud || !state.cloudConnected) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; deleteDoc: Function };
+    await sdk.deleteDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'tasks', taskId));
+  } catch (error) {
+    console.warn('Could not delete this task from Firestore.', error);
+  }
+}
+
+function stopCloudListeners(): void {
+  unsubscribers.forEach((stop) => stop());
+  unsubscribers = [];
+}
+
+function subscribeWorkspace(): void {
+  if (!cloud || !state.cloudConnected) return;
+  stopCloudListeners();
+  const sdk = cloud.sdk as unknown as {
+    collection: Function;
+    onSnapshot: Function;
+  };
+  let seededTasks = false;
+  let seededProjects = false;
+  const listen = (name: 'tasks' | 'projects' | 'members', apply: (rows: unknown[]) => void) => {
+    const stop = sdk.onSnapshot(
+      sdk.collection(cloud?.db, 'workspaces', state.workspaceId, name),
+      (snapshot: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => {
+        apply(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+        persist();
+        renderChrome();
+      },
+      (error: unknown) => console.warn(`Could not listen for ${name}.`, error),
+    ) as () => void;
+    unsubscribers.push(stop);
+  };
+  listen('tasks', (rows) => {
+    if (!seededTasks && rows.length === 0 && state.tasks.length > 0) {
+      seededTasks = true;
+      state.tasks.forEach((task) => {
+        void syncTask(task);
+      });
+      return;
+    }
+    seededTasks = true;
+    state.tasks = rows.flatMap((item) => {
+      const task = sanitizeTask(item);
+      return task ? [task] : [];
+    });
+  });
+  listen('projects', (rows) => {
+    if (!seededProjects && rows.length === 0 && state.projects.length > 0) {
+      seededProjects = true;
+      state.projects.forEach((project) => {
+        void syncProject(project);
+      });
+      return;
+    }
+    seededProjects = true;
+    state.projects = rows.flatMap((item) => {
+      const project = sanitizeProject(item);
+      return project ? [project] : [];
+    });
+  });
+  listen('members', (rows) => {
+    state.members = rows.flatMap((item) => {
+      const member = sanitizeMember(item);
+      return member ? [member] : [];
+    });
+    if (state.currentUser && !state.currentUser.isPreview) {
+      const self = state.members.find((member) => member.uid === state.currentUser?.uid);
+      if (self) state.currentUser.role = self.role;
+    }
+  });
+}
+
 function setTaskStatus(task: Task, status: TaskStatus): void {
   if (!canEditTasks(role())) return;
   if (task.status !== 'done' && status === 'done' && task.recurrence !== 'none') {
@@ -581,6 +668,7 @@ function createDepartment(event: Event): void {
   const project: Project = { id: generateId('dept'), name, color: state.selectedColor };
   state.projects.push(project);
   persist();
+  void syncProject(project);
   closeModal('new-project-modal');
   state.filterType = 'project';
   state.filterValue = project.id;
@@ -613,6 +701,7 @@ function deleteActiveTask(): void {
   if (!task || !canDeleteTask(role())) return;
   state.tasks = state.tasks.filter((item) => item.id !== task.id);
   persist();
+  void deleteCloudTask(task.id);
   closeDrawer();
   renderChrome();
 }
@@ -778,10 +867,23 @@ async function initFirebase(promptSignIn: boolean): Promise<void> {
     };
     state.cloudConnected = true;
     await ensureCloudMember();
+    subscribeWorkspace();
     renderChrome();
   });
+  if (configUsesEmulator(config)) {
+    (window as unknown as { taskflowEmulatorSignIn?: (email: string, password: string) => Promise<void> }).taskflowEmulatorSignIn = emulatorSignIn;
+  }
   updateSyncIndicators();
   if (promptSignIn) await signInWithGoogle();
+}
+
+async function emulatorSignIn(email: string, password: string): Promise<void> {
+  if (!cloud) throw new Error('Firebase is not connected.');
+  const sdk = cloud.sdk as unknown as {
+    signInWithEmailAndPassword: (auth: unknown, email: string, password: string) => Promise<unknown>;
+  };
+  await sdk.signInWithEmailAndPassword(cloud.auth, email, password);
+  closeModal('sync-modal');
 }
 
 async function ensureCloudMember(): Promise<void> {
@@ -882,6 +984,7 @@ function previewSignIn(): void {
 function signOut(): void {
   state.currentUser = null;
   state.cloudConnected = false;
+  stopCloudListeners();
   if (cloud) {
     const signOutFn = cloud.sdk.signOut as ((auth: unknown) => Promise<void>) | undefined;
     void signOutFn?.(cloud.auth);
@@ -940,8 +1043,7 @@ function resetDemo(): void {
   state.firebaseReady = false;
   state.cloudConnected = false;
   state.currentUser = null;
-  unsubscribers.forEach((stop) => stop());
-  unsubscribers = [];
+  stopCloudListeners();
   cloud = null;
   const config = document.getElementById('firebase-config-input') as HTMLTextAreaElement | null;
   if (config) config.value = '';

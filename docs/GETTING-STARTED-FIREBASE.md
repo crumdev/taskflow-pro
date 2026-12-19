@@ -105,13 +105,13 @@ Leave phone-number sign-in off. It is not free.
 5. Open `firebase/firestore.rules`. Find this piece:
 
    ```
-   .*@yourschool\.org$
+   .*@yourschool\\.org$
    ```
 
-   Change `yourschool` to the school's email ending. Keep the backslash before the dot. For Oakridge that line becomes:
+   Change `yourschool` to the school's email ending. Keep both backslashes before the dot. For Oakridge that line becomes:
 
    ```
-   .*@oakridge\.org$
+   .*@oakridge\\.org$
    ```
 
    Save. This is the lock that says only school email addresses may read or write tasks.
@@ -128,7 +128,7 @@ Leave phone-number sign-in off. It is not free.
    npm run deploy
    ```
 
-   That builds the single web page and publishes the page and the database rules.
+   That builds the web page and `sw.js`, then publishes those files and the database rules.
 
 **What success looks like:** The terminal ends with a **Hosting URL** such as `https://oakridge-taskflow.web.app`. Open it. You see TaskFlow, sample tasks, and a **Demo Mode** badge. Nothing asks for a credit card.
 
@@ -188,7 +188,7 @@ Both places should name the same school domain.
 
 The first person to sign in becomes the **admin**. Everyone who signs in after that starts as a **teacher**. Admins can delete departments and reset the workspace. Teachers can add and edit tasks. Both see the same staff task list.
 
-There is not yet a button inside TaskFlow to change someone's role. An admin can open **Firestore Database**, then `workspaces`, the workspace id, `members`, and that person, and set `role` to `admin` or `teacher`.
+An admin can change anyone's role, including their own, from **Staff roles** in the left-hand menu. A teacher does not see that menu. The last remaining admin cannot be changed to a teacher until someone else is an admin.
 
 TaskFlow is a staff to-do board: schedules, drills, orders, and the work the office shares.
 
@@ -203,7 +203,7 @@ npm run dev
 
 **What success looks like:** A browser opens to a local address (usually `http://localhost:5173`). Sample tasks are on the board. You can click **Demo Mode**, pick a name under **Preview Staff Sign-In**, and see **My Tasks** change. No Firebase project is required for this preview.
 
-`npm test` runs the automated checks. `npm run build` rewrites `taskflow-pro.html`, which is the single file the deploy publishes.
+`npm test` runs the automated checks. `npm run test:emulator` runs the Firebase emulator checks and needs Java 21. `npm run build` rewrites `taskflow-pro.html` and `sw.js`, which are the files the deploy publishes.
 
 Stop the local site with Ctrl+C in the terminal.
 
@@ -215,3 +215,7 @@ Stop the local site with Ctrl+C in the terminal.
 - [ ] A personal Gmail account is refused.
 - [ ] A second school account, using the same workspace id, sees a task you add.
 - [ ] That second account is a teacher: they can add a task, and they cannot delete a department.
+- [ ] An admin can promote that teacher from **Staff roles**, and the last admin cannot be demoted.
+- [ ] After one visit, the `.web.app` address still opens with the network turned off.
+- [ ] A task with a due date can be added to Google Calendar and downloaded as `.ics`.
+- [ ] Print preview shows the current filter as a department briefing.

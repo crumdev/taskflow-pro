@@ -4,7 +4,7 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email.matches('.*@yourschool\.org$');
+        && request.auth.token.email.matches('.*@yourschool\\.org$');
     }
 
     function settingsPath(ws) {

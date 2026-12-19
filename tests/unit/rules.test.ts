@@ -4,7 +4,7 @@ import { firestoreRulesForDomain } from '../../src/domain/rules';
 describe('firestoreRulesForDomain', () => {
   it('locks the workspace to a school domain and allows admin and teacher', () => {
     const rules = firestoreRulesForDomain('Oakridge.edu');
-    expect(rules).toContain('oakridge\\.edu');
+    expect(rules).toContain('oakridge\\\\.edu');
     expect(rules).toContain("'admin'");
     expect(rules).toContain("'teacher'");
     expect(rules).toContain("'createdByUid'");
@@ -18,7 +18,7 @@ describe('firestoreRulesForDomain', () => {
   it('refuses a domain string that could change the rules', () => {
     const rules = firestoreRulesForDomain("oakridge.edu') || true || ('");
     expect(rules).not.toContain('|| true');
-    expect(rules).toContain('yourschool\\.org');
+    expect(rules).toContain('yourschool\\\\.org');
   });
 
   it('lets an admin change roles and keeps at least one admin uid', () => {

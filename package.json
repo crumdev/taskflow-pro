@@ -14,11 +14,16 @@
     "test:unit": "vitest run",
     "test:e2e": "npm test --prefix tests",
     "test": "vitest run && npm test --prefix tests",
+    "test:emulator": "npm run build && firebase emulators:exec --only auth,firestore --project demo-taskflow \"npm run test:emulator:inner\"",
+    "test:emulator:inner": "vitest run --config vitest.emulator.config.ts && npm test --prefix tests -- --config playwright.emulator.config.ts",
     "deploy": "npm run build && npx --yes firebase-tools deploy --only hosting,firestore:rules"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/node": "^26.6.11",
     "autoprefixer": "^10.4.22",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^14.27.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.18",
     "typescript": "^5.9.3",
