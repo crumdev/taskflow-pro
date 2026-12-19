@@ -4,7 +4,10 @@ export function trackErrors(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    if (message.type() === 'error') {
+      if (message.text().includes('/__/firebase/init.json')) return;
+      errors.push(message.text());
+    }
   });
   page.on('dialog', () => errors.push('unexpected dialog'));
   return errors;

@@ -231,9 +231,12 @@ export function renderPrintBriefing(groups: BriefingGroup[], viewTitle: string, 
     ${body}`;
 }
 
-export function renderHeaderAuth(name: string, roleLabel: string): string {
+export function renderHeaderAuth(name: string, roleLabel: string, firebaseReady = false): string {
   if (!name) {
-    return '<button type="button" data-action="open-sync" class="min-h-11 rounded-xl px-3 text-sm font-semibold text-slate-900 dark:text-slate-50 border border-slate-400">Sign in</button>';
+    if (firebaseReady) {
+      return '<button type="button" data-action="google-sign-in" class="min-h-11 whitespace-nowrap rounded-xl px-3 text-sm font-semibold text-slate-900 dark:text-slate-50 border border-slate-400">Sign in with Google</button>';
+    }
+    return '<button type="button" data-action="open-sync" class="min-h-11 whitespace-nowrap rounded-xl px-3 text-sm font-semibold text-slate-900 dark:text-slate-50 border border-slate-400">Sign in</button>';
   }
   return `<div class="flex items-center gap-2">
     <span class="text-sm font-semibold text-slate-900 dark:text-slate-50 max-w-[10rem] truncate">${escapeHTML(name)}</span>

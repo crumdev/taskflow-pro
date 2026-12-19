@@ -35,7 +35,7 @@ Publishes the HTML file, `sw.js`, and `firebase/firestore.rules` to the Firebase
 
 ## How it is put together
 
-TypeScript in `src/` is the source. Vite bundles the board into one self-contained HTML file so a school can host it without a Node server. `sw.js` sits beside that file so the board can open offline after the first visit. Tailwind is built into the HTML file. The Firebase SDK is downloaded only after someone pastes their own web config, so the repo does not contain a real API key.
+TypeScript in `src/` is the source. Vite bundles the board into one self-contained HTML file so a school can host it without a Node server. `sw.js` sits beside that file so the board can open offline after the first visit. Tailwind is built into the HTML file. The Firebase SDK is downloaded only after a web config is available. The repo does not contain a real API key.
 
 Roles are admin and faculty. Admins can delete departments, reset the workspace, and change staff roles. The last admin cannot be demoted. The same split is in the Firestore rules. A member saved earlier as `teacher` is treated as faculty. Why those choices were made is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
 
@@ -52,12 +52,15 @@ This board is for staff tasks and to-dos.
 
 Browser tests live in `tests/` with their own `package.json`. GitHub Actions runs the fast suite and the emulator suite on pull requests (`.github/workflows/test.yml`). The emulator job needs Java 21. Publishing from GitHub is optional (`.github/workflows/deploy-firebase.yml`). The normal publish path is `npm run deploy` from a school computer.
 
-A push to `master` also publishes the same `index.html` and `sw.js` to GitHub Pages (`.github/workflows/pages.yml`). The project site is `https://crumdev.github.io/taskflow-pro/`. That copy opens in local demo mode until someone pastes a Firebase config. The service worker is registered under `/taskflow-pro/`, so offline open still works on that subpath.
+A push to `master` also publishes the same `index.html` and `sw.js` to GitHub Pages (`.github/workflows/pages.yml`). The project site is `https://crumdev.github.io/taskflow-pro/`. The service worker is registered under `/taskflow-pro/`, so offline open still works on that subpath.
+
+Firebase config is chosen in this order: a config pasted in this browser, then `/__/firebase/init.json` on Firebase Hosting, then a build-time `VITE_FIREBASE_CONFIG` value, then local demo mode. On Firebase Hosting, staff open the site and click **Sign in with Google**. GitHub Pages does not serve `init.json`. To connect that copy, set the repository Actions variable `FIREBASE_WEB_CONFIG` to the web config JSON, for example `{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}`. The Pages workflow passes that variable into the build. Everyone lands in the shared workspace id `default-school` unless someone changes it in the settings dialog. The allowed-domain box is optional and is not required to sign in.
 
 ## Check by hand each release
 
 The emulator cannot finish a real Google sign-in. After `npm run deploy`, open the live `.web.app` site and confirm:
 
+- [ ] The live `.web.app` site offers **Sign in with Google** without pasting a config.
 - [ ] The first Google account to open a fresh workspace becomes the admin.
 - [ ] A later account, including a personal `@gmail.com` account, sees “Waiting for an admin to approve you” and cannot open the board.
 - [ ] An admin can approve that request as faculty or admin, or deny it. A denied person can request access again.

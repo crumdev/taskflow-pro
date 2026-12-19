@@ -15,7 +15,6 @@ import { detachDepartment, subtaskProgress } from './domain/tasks';
 import { serviceWorkerHref } from './sw/register';
 import type { ListGroupBy, ListSortBy, Member, Priority, Project, Recurrence, Role, Task, TaskStatus } from './domain/types';
 import {
-  SAMPLE_API_KEY,
   connectFirebase,
   configUsesEmulator,
   emailAllowed,
@@ -25,6 +24,13 @@ import {
   type CloudHandles,
   type FirebaseConfig,
 } from './firebase/client';
+import {
+  DEFAULT_WORKSPACE_ID,
+  parseFirebaseConfig,
+  resolveFirebaseConfig,
+  resolveWorkspaceId,
+  type FirebaseConfigSource,
+} from './firebase/config';
 import { renderAccessRequests, renderBoard, renderHeaderAuth, renderList, renderPrintBriefing, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
 
 const PROJECT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6'];
@@ -58,7 +64,7 @@ const state = {
   selectedColor: PROJECT_COLORS[0],
   onboardingDismissed: false,
   allowedDomain: '',
-  workspaceId: 'default-school',
+  workspaceId: DEFAULT_WORKSPACE_ID,
   currentUser: null as CurrentUser | null,
   membership: 'approved' as 'pending' | 'approved' | 'denied',
   autoApproveDomain: false,
@@ -66,6 +72,7 @@ const state = {
   firebaseReady: false,
   cloudConnected: false,
   unauthorizedDomain: false,
+  configSource: 'none' as FirebaseConfigSource,
 };
 
 function browserStore(): KeyValueStore | null {
@@ -103,7 +110,7 @@ function persist(): void {
 
 function loadLocal(): void {
   state.allowedDomain = storage.get(STORAGE_KEYS.ALLOWED_DOMAIN, '') || '';
-  state.workspaceId = storage.get(STORAGE_KEYS.WORKSPACE_ID, 'default-school') || 'default-school';
+  state.workspaceId = resolveWorkspaceId(storage.get(STORAGE_KEYS.WORKSPACE_ID, DEFAULT_WORKSPACE_ID));
   state.onboardingDismissed = storage.get(STORAGE_KEYS.ONBOARDING, '') === '1';
   const savedView = storage.get(STORAGE_KEYS.VIEW_MODE, 'board');
   state.viewMode = savedView === 'list' ? 'list' : 'board';
@@ -235,14 +242,27 @@ function updateSyncIndicators(): void {
   } else if (state.firebaseReady) {
     if (topLabel) topLabel.textContent = 'Ready to Sign In';
     if (sideTitle) sideTitle.textContent = 'Ready to Sign In';
+    if (sideSub) sideSub.textContent = 'Click Sign in with Google';
     if (heading) heading.textContent = 'Ready to Sign In';
-    if (desc) desc.textContent = 'Sign in with a school Google account to share this board.';
+    if (desc) desc.textContent = 'Sign in with Google to share this board. A pasted config is only needed to override this host.';
   } else {
     if (topLabel) topLabel.textContent = 'Demo Mode';
     if (sideTitle) sideTitle.textContent = 'Local Demo Mode';
     if (sideSub) sideSub.textContent = 'Click to set up Google sign-in';
     if (heading) heading.textContent = 'Local Demo Mode';
     if (desc) desc.textContent = 'Running on this computer. Paste your school Firebase config below when you are ready to share.';
+  }
+  const configNote = $('firebase-config-note');
+  if (configNote) {
+    if (state.configSource === 'init') {
+      configNote.textContent = 'This site loaded its Firebase config automatically. Paste a config only if you need to override it.';
+    } else if (state.configSource === 'baked') {
+      configNote.textContent = 'This build includes a Firebase config. Paste a config only if you need to override it.';
+    } else if (state.configSource === 'local') {
+      configNote.textContent = 'Using the Firebase config saved in this browser.';
+    } else {
+      configNote.textContent = 'Paste a Firebase web config to connect Google sign-in on this host.';
+    }
   }
   if (userRow && userVal) {
     if (state.currentUser) {
@@ -385,7 +405,7 @@ function renderChrome(): void {
   const header = $('header-auth-container');
   if (header) {
     const roleLabel = state.currentUser?.role === 'admin' ? 'Admin' : state.currentUser ? 'Faculty' : '';
-    header.innerHTML = renderHeaderAuth(state.currentUser?.name || '', roleLabel);
+    header.innerHTML = renderHeaderAuth(state.currentUser?.name || '', roleLabel, state.firebaseReady);
   }
   const banner = $('onboarding-banner');
   banner?.toggleAttribute('hidden', state.onboardingDismissed);
@@ -818,24 +838,15 @@ function importJson(event: Event): void {
 
 function readFirebaseForm(): { domain: string; workspaceId: string; config: FirebaseConfig | null } | null {
   const domain = normalizeDomain((document.getElementById('allowed-domain-input') as HTMLInputElement | null)?.value || '');
-  const workspaceId = ((document.getElementById('workspace-id-input') as HTMLInputElement | null)?.value || '').trim() || 'default-school';
+  const workspaceId = resolveWorkspaceId((document.getElementById('workspace-id-input') as HTMLInputElement | null)?.value);
   const raw = (document.getElementById('firebase-config-input') as HTMLTextAreaElement | null)?.value.trim() || '';
   if (!raw) return { domain, workspaceId, config: null };
-  try {
-    const parsed = JSON.parse(raw) as FirebaseConfig;
-    if (!parsed.apiKey || !parsed.projectId) {
-      showToast('Config JSON must include apiKey and projectId.');
-      return null;
-    }
-    if (parsed.apiKey === SAMPLE_API_KEY) {
-      showToast('Replace the sample template with the config from your Firebase project.');
-      return null;
-    }
-    return { domain, workspaceId, config: parsed };
-  } catch {
-    showToast('That Firebase config is not valid JSON.');
+  const parsed = parseFirebaseConfig(raw);
+  if (!parsed) {
+    showToast('Config JSON must include apiKey and projectId.');
     return null;
   }
+  return { domain, workspaceId, config: parsed };
 }
 
 async function saveFirebase(signIn: boolean): Promise<void> {
@@ -852,26 +863,33 @@ async function saveFirebase(signIn: boolean): Promise<void> {
 }
 
 async function initFirebase(promptSignIn: boolean): Promise<void> {
-  const raw = storage.get(STORAGE_KEYS.CUSTOM_FB_CONFIG, null);
-  if (!raw) {
+  const resolved = await resolveFirebaseConfig({
+    localRaw: storage.get(STORAGE_KEYS.CUSTOM_FB_CONFIG, null),
+    bakedRaw: import.meta.env.VITE_FIREBASE_CONFIG,
+    pageUrl: window.location.href,
+    fetchInit: async (url) => {
+      try {
+        return await fetch(url);
+      } catch {
+        return null;
+      }
+    },
+  });
+  state.configSource = resolved.source;
+  const config = resolved.config;
+  if (!config) {
     state.firebaseReady = false;
     state.cloudConnected = false;
     updateSyncIndicators();
     return;
   }
-  let config: FirebaseConfig;
-  try {
-    config = JSON.parse(raw) as FirebaseConfig;
-  } catch {
-    return;
-  }
-  if (!config.apiKey || !config.projectId || config.apiKey === SAMPLE_API_KEY) return;
   cloud = await connectFirebase(config);
   if (!cloud) {
     showToast('Offline mode: Firebase could not be reached. Changes stay on this computer.');
     return;
   }
   state.firebaseReady = true;
+  renderChrome();
   const sdk = cloud.sdk as unknown as {
     onAuthStateChanged: Function;
     signInWithPopup: Function;
@@ -1001,7 +1019,7 @@ function listenForOwnMembership(): void {
 async function signInWithGoogle(): Promise<void> {
   if (!cloud || !state.firebaseReady) {
     openSync();
-    showToast('Paste your Firebase config before using Google sign-in.');
+    showToast('Google sign-in is not connected on this host yet.');
     return;
   }
   if (window.location.protocol === 'file:' || !window.location.hostname) {
@@ -1040,7 +1058,7 @@ function openSync(): void {
   if (domain) domain.value = state.allowedDomain;
   if (workspace) workspace.value = state.workspaceId;
   const saved = storage.get(STORAGE_KEYS.CUSTOM_FB_CONFIG, null);
-  if (config && saved) config.value = saved;
+  if (config) config.value = saved || '';
   updateSyncIndicators();
   openModal('sync-modal');
 }
@@ -1170,15 +1188,17 @@ function resetDemo(): void {
   storage.remove(STORAGE_KEYS.ALLOWED_DOMAIN);
   storage.remove(STORAGE_KEYS.WORKSPACE_ID);
   state.allowedDomain = '';
-  state.workspaceId = 'default-school';
+  state.workspaceId = DEFAULT_WORKSPACE_ID;
   state.firebaseReady = false;
   state.cloudConnected = false;
   state.currentUser = null;
+  state.configSource = 'none';
   stopCloudListeners();
   cloud = null;
   const config = document.getElementById('firebase-config-input') as HTMLTextAreaElement | null;
   if (config) config.value = '';
   renderChrome();
+  void initFirebase(false);
 }
 
 function openProjectModal(): void {
@@ -1216,6 +1236,7 @@ function onClick(event: MouseEvent): void {
     void deleteDepartment(control.dataset.projectId);
   } else if (action === 'select-color' && control.dataset.color) state.selectedColor = control.dataset.color;
   else if (action === 'open-sync') openSync();
+  else if (action === 'google-sign-in') void signInWithGoogle();
   else if (action === 'close-sync') closeModal('sync-modal');
   else if (action === 'preview-sign-in') previewSignIn();
   else if (action === 'sign-out') signOut();

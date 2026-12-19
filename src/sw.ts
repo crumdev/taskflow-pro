@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { NETWORK_TIMEOUT_MS, shouldHandleRequest } from './sw/fetch-policy';
+import { NETWORK_TIMEOUT_MS, shouldFallbackToAppShell, shouldHandleRequest } from './sw/fetch-policy';
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -40,11 +40,14 @@ async function networkFirst(request: Request): Promise<Response> {
     }
     return response;
   } catch {
-    const cached = await cache.match(request)
-      || await cache.match(scopeUrl('./'))
-      || await cache.match(scopeUrl('./index.html'))
-      || await cache.match(self.registration.scope);
+    const cached = await cache.match(request);
     if (cached) return cached;
+    if (shouldFallbackToAppShell({ mode: request.mode, destination: request.destination })) {
+      const shell = await cache.match(scopeUrl('./'))
+        || await cache.match(scopeUrl('./index.html'))
+        || await cache.match(self.registration.scope);
+      if (shell) return shell;
+    }
     return new Response('Offline', { status: 503, statusText: 'Offline' });
   }
 }
