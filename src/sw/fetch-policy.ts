@@ -28,3 +28,8 @@ export function shouldHandleRequest(input: { method: string; url: string; origin
     return false;
   }
 }
+
+/** JSON and other same-origin files must not be replaced with the HTML shell when offline. */
+export function shouldFallbackToAppShell(input: { mode?: string; destination?: string }): boolean {
+  return input.mode === 'navigate' || input.destination === 'document';
+}

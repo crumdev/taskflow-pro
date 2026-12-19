@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NETWORK_TIMEOUT_MS,
   isAuthOrCdnRequest,
+  shouldFallbackToAppShell,
   shouldHandleRequest,
 } from '../../src/sw/fetch-policy';
 
@@ -39,6 +40,20 @@ describe('service worker fetch policy', () => {
       expect(isAuthOrCdnRequest(url)).toBe(true);
       expect(shouldHandleRequest({ method: 'GET', url, origin })).toBe(false);
     }
+  });
+
+  it('handles the Hosting init.json request so it can be cached network-first', () => {
+    expect(shouldHandleRequest({
+      method: 'GET',
+      url: 'https://school.web.app/__/firebase/init.json',
+      origin: 'https://school.web.app',
+    })).toBe(true);
+  });
+
+  it('falls back to the cached app shell only for document navigations', () => {
+    expect(shouldFallbackToAppShell({ mode: 'navigate', destination: 'document' })).toBe(true);
+    expect(shouldFallbackToAppShell({ mode: 'cors', destination: '' })).toBe(false);
+    expect(shouldFallbackToAppShell({ mode: 'same-origin', destination: '' })).toBe(false);
   });
 
   it('ignores non-GET requests', () => {

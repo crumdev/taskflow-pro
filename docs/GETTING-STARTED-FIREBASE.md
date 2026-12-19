@@ -4,7 +4,7 @@ This guide is for a school office, not for a software team. It puts TaskFlow on 
 
 You will click through the Firebase website. A tech helper at the school (or a patient colleague) runs three commands on a computer. Those steps are marked **Tech helper**.
 
-When you are done, staff open a web address that ends in `.web.app`, sign in with their school Google account, and see the same tasks. The same board can also be opened at `https://crumdev.github.io/taskflow-pro/`. That GitHub Pages copy starts in local demo mode until a Firebase config is pasted.
+When you are done, staff open a web address that ends in `.web.app`, click **Sign in with Google**, and see the same tasks. They do not paste a Firebase config. The same board can also be opened at `https://crumdev.github.io/taskflow-pro/`. That GitHub Pages copy uses a baked-in config when the `FIREBASE_WEB_CONFIG` repository variable is set; otherwise it starts in local demo mode.
 
 ## What this costs
 
@@ -118,7 +118,7 @@ Leave phone-number sign-in off. It is not free.
 
    That builds the web page and `sw.js`, then publishes those files and the database rules.
 
-**What success looks like:** The terminal ends with a **Hosting URL** such as `https://oakridge-taskflow.web.app`. Open it. You see TaskFlow, sample tasks, and a **Demo Mode** badge. Nothing asks for a credit card.
+**What success looks like:** The terminal ends with a **Hosting URL** such as `https://oakridge-taskflow.web.app`. Open it. You see TaskFlow, sample tasks, and a **Ready to Sign In** badge. Nothing asks for a credit card.
 
 **If something else happens:**
 
@@ -126,33 +126,19 @@ Leave phone-number sign-in off. It is not free.
 - `Permission denied` or `HTTP 403`. The Google account in the terminal is not the one that owns the project. Run `npx firebase-tools logout`, then `npx firebase-tools login`, and pick the school account.
 - The browser file opened as `file://`. Google sign-in will not work that way. Use the `.web.app` address, or `npm run dev` from step 5.
 
-## 4. Connect Google sign-in to the school domain
+## 4. Sign in on the live site
 
 Still in the live site (`https://YOUR-PROJECT-ID.web.app`):
 
-1. In Firebase, open the gear, **Project settings**.
-2. Scroll to **Your apps**. If there is no web app, click the `</>` icon, nickname it `TaskFlow web`, and do not turn on Hosting again. Register the app.
-3. Copy the `firebaseConfig` block. It looks like this, with your project's values:
+1. Confirm Firebase Hosting has a web app. In Firebase, open the gear, **Project settings**, then **Your apps**. If there is no web app, click the `</>` icon, nickname it `TaskFlow web`, and register it. Hosting uses that app to serve `/__/firebase/init.json`.
+2. Open the `.web.app` address. Click **Sign in with Google**.
+3. Choose the school Google account.
 
-   ```json
-   {
-     "apiKey": "AIzaSy...",
-     "authDomain": "YOUR-PROJECT-ID.firebaseapp.com",
-     "projectId": "YOUR-PROJECT-ID",
-     "storageBucket": "YOUR-PROJECT-ID.appspot.com",
-     "messagingSenderId": "123456789",
-     "appId": "1:123456789:web:abcdef"
-   }
-   ```
+Staff do not paste a config, workspace id, or domain. The site reads the Hosting config, and every browser uses the shared workspace id `default-school`. The domain box in settings is optional.
 
-   These values identify your project. They are not a secret password, but do not replace them with made-up sample text.
+A pasted config still overrides the automatic one. That is for another school hosting the same files, or for a local emulator check.
 
-4. On the TaskFlow site, click **Demo Mode**.
-5. Paste the config into **Firebase Web App Config JSON**.
-6. **Allowed Google Workspace Domain:** type the school's email ending only, such as `yourschool.org`. No `@`, no `https://`.
-7. **Shared School Workspace ID:** type a short name the whole school will share, such as `oakridge-main`. Every device must use this same id or people will not see each other's tasks.
-8. Click **Save & Sign In with Google**.
-9. Choose the school Google account.
+GitHub Pages does not serve `/__/firebase/init.json`. To make `https://crumdev.github.io/taskflow-pro/` offer the same sign-in, add a repository Actions variable named `FIREBASE_WEB_CONFIG` whose value is the web config JSON, then let the Pages workflow rebuild. Also add `crumdev.github.io` to Firebase **Authorized domains**.
 
 **What success looks like:** The badge leaves Demo Mode. Your name shows in the header. You are the admin, because you are the first person to sign in. A later account sees the waiting screen until an admin approves it.
 
@@ -161,7 +147,7 @@ Still in the live site (`https://YOUR-PROJECT-ID.web.app`):
 - The box still contains `AIzaSyYourApiKeyHere`. That is the blank template. Paste the real config from Project settings.
 - A message says this website address is not allowed, or the error mentions `unauthorized-domain`. In TaskFlow's setup window, copy the address shown there. In Firebase, go to **Authentication → Settings → Authorized domains**, click **Add domain**, and paste it. `localhost`, `YOUR-PROJECT-ID.web.app`, and `YOUR-PROJECT-ID.firebaseapp.com` should all be on the list. Then try sign-in again.
 - Firestore says **permission denied**. The rules were not published, or this account is still waiting for approval. Publish the rules with `npm run deploy`, then ask an admin to approve the request.
-- Two staff members do not see the same tasks. Compare **Shared School Workspace ID** on both computers. They must match. Then sign out and back in.
+- Two staff members do not see the same tasks. Compare **Shared School Workspace ID** on both computers. New browsers use `default-school`. If someone changed it, they must match. Then sign out and back in.
 
 ### How access works
 
@@ -200,6 +186,7 @@ Stop the local site with Ctrl+C in the terminal.
 
 - [ ] Project plan says Spark, and no card is on file.
 - [ ] The `.web.app` address opens TaskFlow.
+- [ ] The `.web.app` site shows **Sign in with Google** without pasting a config.
 - [ ] You can sign in with your school account, and the first account is the admin.
 - [ ] A later account sees the waiting screen until an admin approves it.
 - [ ] A personal Gmail account can request access and stays locked out until approved.

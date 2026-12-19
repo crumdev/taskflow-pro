@@ -33,4 +33,10 @@ describe('GitHub Pages workflow', () => {
     expect(workflow).toMatch(/pages:\s*write/);
     expect(workflow).toMatch(/id-token:\s*write/);
   });
+
+  it('bakes the Firebase web config from the FIREBASE_WEB_CONFIG repository variable when set', () => {
+    const workflow = readFileSync('.github/workflows/pages.yml', 'utf8');
+    expect(workflow).toContain('VITE_FIREBASE_CONFIG');
+    expect(workflow).toContain('vars.FIREBASE_WEB_CONFIG');
+  });
 });
