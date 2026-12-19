@@ -27,6 +27,9 @@ export interface Task {
   updatedBy: string;
   recurrence: Recurrence;
   createdByUid: string;
+  archived?: boolean;
+  archivedAt?: number;
+  archivedBy?: string;
 }
 
 export interface Project {

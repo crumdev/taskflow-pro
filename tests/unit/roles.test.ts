@@ -27,7 +27,7 @@ describe('role permissions', () => {
     expect(canCreateDepartment('admin')).toBe(true);
     expect(canCreateDepartment('faculty')).toBe(true);
     expect(canDeleteTask('admin')).toBe(true);
-    expect(canDeleteTask('faculty')).toBe(true);
+    expect(canDeleteTask('faculty')).toBe(false);
   });
 
   it('treats a signed-out local demo as an admin at the keyboard', () => {

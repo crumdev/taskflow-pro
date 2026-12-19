@@ -14,6 +14,10 @@ describe('firestoreRulesForDomain', () => {
     expect(rules).toContain('trustedDomain');
     expect(rules).toContain('request.auth.token.email');
     expect(rules).toContain("'createdByUid'");
+    expect(rules).toContain("'archived'");
+    expect(rules).toContain("'archivedAt'");
+    expect(rules).toContain("'archivedBy'");
+    expect(rules).toContain('allow delete: if isAdminUid(ws) && isStaff(ws);');
     expect(rules).not.toContain("'audience'");
     expect(rules).not.toContain("'parent'");
     expect(rules).not.toContain('studentName');

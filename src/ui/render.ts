@@ -231,6 +231,20 @@ export function renderPrintBriefing(groups: BriefingGroup[], viewTitle: string, 
     ${body}`;
 }
 
+export function renderArchivedList(tasks: Task[], canDelete: boolean): string {
+  if (tasks.length === 0) {
+    return '<p class="py-16 text-center text-sm text-slate-800 dark:text-slate-100">No archived tasks.</p>';
+  }
+  return `<div id="archived-list" class="space-y-2 pb-8">${tasks.map((task) => `
+    <div data-task-row data-task-id="${escapeHTML(task.id)}" class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2 dark:border-slate-700 dark:bg-surface-950">
+      ${taskTitleButton(task)}
+      <div class="flex flex-wrap gap-2">
+        <button type="button" data-action="restore-task" data-task-id="${escapeHTML(task.id)}" class="min-h-11 rounded-xl border border-slate-400 px-3 text-sm font-semibold">Restore ${escapeHTML(task.title)}</button>
+        ${canDelete ? `<button type="button" data-action="delete-archived-task" data-task-id="${escapeHTML(task.id)}" class="min-h-11 rounded-xl border border-rose-700 px-3 text-sm font-semibold text-rose-800 dark:text-rose-200">Delete ${escapeHTML(task.title)}</button>` : ''}
+      </div>
+    </div>`).join('')}</div>`;
+}
+
 export function renderHeaderAuth(name: string, roleLabel: string, firebaseReady = false): string {
   if (!name) {
     if (firebaseReady) {

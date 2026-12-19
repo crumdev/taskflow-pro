@@ -1,4 +1,5 @@
 import { membershipStatus, nextMembershipOnSignIn, reRequestAccess } from './domain/access';
+import { archiveTask, bulkArchiveDoneTasks, doneTasksForBulkArchive, isArchived, permanentlyDeleteTask, restoreTask } from './domain/archive';
 import { calendarExportForTask } from './domain/calendar';
 import { getTodayISO } from './domain/dates';
 import { escapeHTML } from './domain/escape';
@@ -6,7 +7,7 @@ import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
 import { briefingRows, formatPrintDate } from './domain/print';
 import { spawnNextOccurrence } from './domain/recurrence';
 import { LAST_ADMIN_MESSAGE, applyRoleChange, isLastAdmin } from './domain/role-change';
-import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canManageRoles, canResetWorkspace, effectiveRole, normalizeRole } from './domain/roles';
+import { canArchiveTask, canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canManageRoles, canResetWorkspace, effectiveRole, normalizeRole } from './domain/roles';
 import { firestoreRulesForDomain } from './domain/rules';
 import { sanitizeMember, sanitizeProject, sanitizeTask, sanitizeWorkspaceImport } from './domain/sanitize';
 import { createSeed } from './domain/seed';
@@ -31,7 +32,7 @@ import {
   resolveWorkspaceId,
   type FirebaseConfigSource,
 } from './firebase/config';
-import { renderAccessRequests, renderBoard, renderHeaderAuth, renderList, renderPrintBriefing, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
+import { renderAccessRequests, renderArchivedList, renderBoard, renderHeaderAuth, renderList, renderPrintBriefing, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
 
 const PROJECT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6'];
 
@@ -186,6 +187,7 @@ function viewTitle(): string {
       today: 'Due Today',
       upcoming: 'Upcoming Tasks',
       high: 'High & Urgent Priority',
+      archived: 'Archived Tasks',
     };
     return labels[state.filterValue] || 'All School Tasks';
   }
@@ -309,7 +311,12 @@ function renderWorkspace(): void {
   $('list-controls-bar')?.classList.toggle('hidden', board);
   const container = $('workspace-container');
   if (!container) return;
-  if (board) {
+  const archivedView = state.filterType === 'smart' && state.filterValue === 'archived';
+  $('archive-done-btn')?.toggleAttribute('hidden', archivedView);
+  $('quick-add-form')?.toggleAttribute('hidden', archivedView);
+  if (archivedView) {
+    container.innerHTML = renderArchivedList(tasks, canDeleteTask(role()));
+  } else if (board) {
     container.innerHTML = renderBoard(tasks, state.projects, state.members, getTodayISO());
   } else {
     const groups = groupTasks(tasks, state.listGroupBy, state.projects, state.members);
@@ -362,6 +369,7 @@ function renderChrome(): void {
     today: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'today', searchQuery: '' }).length,
     upcoming: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'upcoming', searchQuery: '' }).length,
     high: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'high', searchQuery: '' }).length,
+    archived: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'archived', searchQuery: '' }).length,
   };
   Object.entries(counts).forEach(([key, count]) => {
     const el = $(`count-${key}`);
@@ -572,7 +580,7 @@ async function syncTask(task: Task): Promise<void> {
   if (!cloud || !state.cloudConnected) return;
   try {
     const sdk = cloud.sdk as unknown as { doc: Function; setDoc: Function };
-    await sdk.setDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'tasks', task.id), task, { merge: true });
+    await sdk.setDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'tasks', task.id), task);
   } catch (error) {
     console.warn('Could not save this task to Firestore.', error);
   }
@@ -750,12 +758,107 @@ async function deleteDepartment(projectId: string): Promise<void> {
   renderChrome();
 }
 
-function deleteActiveTask(): void {
-  const task = activeTask();
-  if (!task || !canDeleteTask(role())) return;
+function replaceTask(next: Task): void {
+  const index = state.tasks.findIndex((item) => item.id === next.id);
+  if (index >= 0) state.tasks[index] = next;
+  persist();
+  void syncTask(next);
+}
+
+function archiveOneTask(taskId: string): void {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || !canArchiveTask(role()) || isArchived(task)) return;
+  const result = archiveTask({
+    task,
+    role: role(),
+    actorUid: state.currentUser?.uid || 'local-staff',
+    nowMs: nowMs(),
+  });
+  if (!result.ok) {
+    showToast(result.message);
+    return;
+  }
+  replaceTask(result.task);
+  if (state.activeDrawerTaskId === taskId) closeDrawer();
+  renderChrome();
+}
+
+function restoreOneTask(taskId: string): void {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  const result = restoreTask({ task, role: role() });
+  if (!result.ok) {
+    showToast(result.message);
+    return;
+  }
+  replaceTask(result.task);
+  renderChrome();
+}
+
+let pendingDeleteTaskId = '';
+
+function openArchiveConfirm(): void {
+  if (!canArchiveTask(role())) return;
+  const count = doneTasksForBulkArchive(state.tasks).length;
+  if (count === 0) {
+    showToast('There are no done tasks to archive.');
+    return;
+  }
+  const copy = $('archive-confirm-copy');
+  const button = $('archive-confirm-btn');
+  const noun = count === 1 ? 'task' : 'tasks';
+  if (copy) copy.textContent = `Archive ${count} done ${noun}? They leave the board and stay in Archived.`;
+  if (button) button.textContent = `Archive ${count} done ${noun}`;
+  openModal('archive-confirm-modal');
+}
+
+function confirmArchiveDone(): void {
+  const result = bulkArchiveDoneTasks({
+    tasks: state.tasks,
+    role: role(),
+    actorUid: state.currentUser?.uid || 'local-staff',
+    nowMs: nowMs(),
+  });
+  closeModal('archive-confirm-modal');
+  if (!result.ok) {
+    showToast(result.message);
+    return;
+  }
+  const archived = result.tasks.filter((task, index) => task !== state.tasks[index]);
+  state.tasks = result.tasks;
+  persist();
+  archived.forEach((task) => {
+    void syncTask(task);
+  });
+  renderChrome();
+  showToast(result.count === 1 ? 'Archived 1 done task.' : `Archived ${result.count} done tasks.`);
+}
+
+function openDeleteConfirm(taskId: string): void {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  const allowed = permanentlyDeleteTask({ task, role: role() });
+  if (!allowed.ok) {
+    showToast(allowed.message);
+    return;
+  }
+  pendingDeleteTaskId = taskId;
+  openModal('delete-confirm-modal');
+}
+
+function confirmDeleteTask(): void {
+  const task = state.tasks.find((item) => item.id === pendingDeleteTaskId);
+  closeModal('delete-confirm-modal');
+  if (!task) return;
+  const allowed = permanentlyDeleteTask({ task, role: role() });
+  if (!allowed.ok) {
+    showToast(allowed.message);
+    return;
+  }
   state.tasks = state.tasks.filter((item) => item.id !== task.id);
   persist();
   void deleteCloudTask(task.id);
+  pendingDeleteTaskId = '';
   closeDrawer();
   renderChrome();
 }
@@ -1263,7 +1366,15 @@ function onClick(event: MouseEvent): void {
     if (task) setTaskStatus(task, task.status === 'done' ? 'todo' : 'done');
   } else if (action === 'close-drawer') closeDrawer();
   else if (action === 'download-ics') downloadActiveIcs();
-  else if (action === 'delete-task') deleteActiveTask();
+  else if (action === 'archive-task') {
+    if (state.activeDrawerTaskId) archiveOneTask(state.activeDrawerTaskId);
+  } else if (action === 'archive-done') openArchiveConfirm();
+  else if (action === 'close-archive-confirm') closeModal('archive-confirm-modal');
+  else if (action === 'confirm-archive-done') confirmArchiveDone();
+  else if (action === 'restore-task' && control.dataset.taskId) restoreOneTask(control.dataset.taskId);
+  else if (action === 'delete-archived-task' && control.dataset.taskId) openDeleteConfirm(control.dataset.taskId);
+  else if (action === 'close-delete-confirm') closeModal('delete-confirm-modal');
+  else if (action === 'confirm-delete-task') confirmDeleteTask();
   else if (action === 'toggle-complete-drawer') {
     const task = activeTask();
     if (task) setTaskStatus(task, task.status === 'done' ? 'todo' : 'done');
@@ -1286,6 +1397,8 @@ function onKeydown(event: KeyboardEvent): void {
     closeDrawer();
     closeModal('new-project-modal');
     closeModal('sync-modal');
+    closeModal('archive-confirm-modal');
+    closeModal('delete-confirm-modal');
     return;
   }
   const tag = (event.target as HTMLElement | null)?.tagName.toLowerCase() || '';

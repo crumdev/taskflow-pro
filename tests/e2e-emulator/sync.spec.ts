@@ -95,6 +95,14 @@ test('two signed-in windows sync a new task through the Firestore emulator', asy
   await teacherPage.locator('#drawer-title').blur();
   await expect(adminPage.getByText(`${title} edited`)).toBeVisible({ timeout: 15_000 });
 
+  await adminPage.getByText(`${title} edited`).click();
+  await adminPage.getByRole('button', { name: 'Archive task' }).click();
+  await expect(adminPage.getByText(`${title} edited`)).toHaveCount(0);
+  await expect(teacherPage.getByText(`${title} edited`)).toHaveCount(0, { timeout: 15_000 });
+  await teacherPage.keyboard.press('Escape');
+  await teacherPage.getByRole('button', { name: /Archived/ }).click();
+  await expect(teacherPage.getByRole('button', { name: `${title} edited`, exact: true })).toBeVisible({ timeout: 15_000 });
+
   await adminContext.close();
   await teacherContext.close();
 });

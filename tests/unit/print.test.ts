@@ -38,4 +38,16 @@ describe('briefingRows', () => {
     expect(groups[1].rows[0]).toMatchObject({ assignee: 'Unassigned', dueDate: 'No due date', status: 'To Do' });
     expect(groups[2].rows[0].title).toBe('Loose note');
   });
+
+  it('leaves archived tasks out of the printed briefing', () => {
+    const groups = briefingRows({
+      tasks: [
+        task({ id: 'a', title: 'Bell schedule', projectId: 'dept-admin', assigneeUid: 'staff-sarah', status: 'inprogress' }),
+        task({ id: 'archived', title: 'Archived drill', projectId: 'dept-admin', status: 'done', archived: true }),
+      ],
+      projects,
+      members,
+    });
+    expect(groups.flatMap((group) => group.rows.map((row) => row.title))).toEqual(['Bell schedule']);
+  });
 });

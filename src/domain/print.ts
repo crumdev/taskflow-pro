@@ -29,7 +29,8 @@ export function briefingRows(input: {
   projects: Pick<Project, 'id' | 'name'>[];
   members: Pick<Member, 'uid' | 'name'>[];
 }): BriefingGroup[] {
-  return groupTasks(input.tasks, 'project', input.projects, input.members).map((group) => ({
+  const active = input.tasks.filter((task) => task.archived !== true);
+  return groupTasks(active, 'project', input.projects, input.members).map((group) => ({
     key: group.key,
     label: group.key === '__none__' ? 'No Department' : group.label,
     rows: group.items.map((task) => ({

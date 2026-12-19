@@ -163,6 +163,61 @@ describe('Firestore staff rules', () => {
     }));
   });
 
+  it('lets faculty archive and restore a task and blocks faculty from deleting it', async () => {
+    const facultyDb = staff('faculty-1', 'terry@yourschool.org').firestore();
+    const adminDb = staff('admin-1', 'ada@yourschool.org').firestore();
+    const taskRef = doc(facultyDb, 'workspaces', WS, 'tasks', 'task-archive');
+    await assertSucceeds(setDoc(taskRef, {
+      id: 'task-archive',
+      title: 'Done drill',
+      status: 'done',
+      priority: 'medium',
+      projectId: 'dept-admin',
+      assigneeUid: 'faculty-1',
+      dueDate: '',
+      tags: [],
+      notes: '',
+      subtasks: [],
+      createdAt: 1,
+      updatedBy: 'Terry Faculty',
+      recurrence: 'none',
+      createdByUid: 'faculty-1',
+    }));
+    await assertSucceeds(updateDoc(taskRef, {
+      archived: true,
+      archivedAt: 42,
+      archivedBy: 'faculty-1',
+    }));
+    await assertSucceeds(updateDoc(taskRef, {
+      archived: false,
+    }));
+    await assertFails(deleteDoc(taskRef));
+    await assertSucceeds(deleteDoc(doc(adminDb, 'workspaces', WS, 'tasks', 'task-archive')));
+  });
+
+  it('rejects archive fields with the wrong types', async () => {
+    const db = staff('faculty-1', 'terry@yourschool.org').firestore();
+    await assertFails(setDoc(doc(db, 'workspaces', WS, 'tasks', 'task-bad-archive'), {
+      id: 'task-bad-archive',
+      title: 'Bad archive',
+      status: 'done',
+      priority: 'medium',
+      projectId: '',
+      assigneeUid: '',
+      dueDate: '',
+      tags: [],
+      notes: '',
+      subtasks: [],
+      createdAt: 1,
+      updatedBy: 'Terry Faculty',
+      recurrence: 'none',
+      createdByUid: 'faculty-1',
+      archived: 'yes',
+      archivedAt: 'soon',
+      archivedBy: 12,
+    }));
+  });
+
   it('lets an admin delete a department and blocks faculty from doing so', async () => {
     const facultyDb = staff('faculty-1', 'terry@yourschool.org').firestore();
     const adminDb = staff('admin-1', 'ada@yourschool.org').firestore();
