@@ -8,7 +8,7 @@
     "noEmit": true,
     "isolatedModules": true,
     "useDefineForClassFields": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"]
   },
-  "include": ["src", "tests/unit", "vite.config.ts", "scripts"]
+  "include": ["src", "tests/unit", "tests/emulator", "vite.config.ts", "vitest.emulator.config.ts", "scripts"]
 }

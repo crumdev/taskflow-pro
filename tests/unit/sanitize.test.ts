@@ -68,7 +68,7 @@ describe('sanitizeProject', () => {
 });
 
 describe('sanitizeMember', () => {
-  it('keeps staff fields and stores any other role as teacher', () => {
+  it('keeps staff fields and stores any other role as faculty', () => {
     expect(sanitizeMember({
       uid: 'p1',
       name: 'Alex Rivera',
@@ -82,8 +82,11 @@ describe('sanitizeMember', () => {
       email: 'a@school.edu',
       photoURL: '',
       role: 'admin',
+      status: 'approved',
     });
-    expect(sanitizeMember({ uid: 'p2', name: 'Pat Lee', role: 'parent' })?.role).toBe('teacher');
+    expect(sanitizeMember({ uid: 'p2', name: 'Pat Lee', role: 'parent' })?.role).toBe('faculty');
+    expect(sanitizeMember({ uid: 'p3', name: 'Legacy Staff', role: 'teacher' })?.role).toBe('faculty');
+    expect(sanitizeMember({ uid: 'p4', name: 'New Staff', role: 'faculty' })?.role).toBe('faculty');
   });
 });
 
@@ -95,7 +98,7 @@ describe('sanitizeWorkspaceImport', () => {
         { name: 'Missing id' },
       ],
       members: [
-        { uid: 'p1', name: 'Alex Rivera', email: 'a@school.edu', role: 'teacher', phone: '555-0199' },
+        { uid: 'p1', name: 'Alex Rivera', email: 'a@school.edu', role: 'faculty', phone: '555-0199' },
       ],
       tasks: [
         { id: 't1', title: 'Family reading night', extra: 'drop me' },
@@ -108,7 +111,8 @@ describe('sanitizeWorkspaceImport', () => {
       name: 'Alex Rivera',
       email: 'a@school.edu',
       photoURL: '',
-      role: 'teacher',
+      role: 'faculty',
+      status: 'approved',
     });
     expect(result.members[0] && 'phone' in result.members[0]).toBe(false);
     expect(result.tasks.map((item) => item.id)).toEqual(['t1']);

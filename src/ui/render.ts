@@ -1,5 +1,6 @@
 import { formatDueDate } from '../domain/dates';
 import { escapeHTML, safeCssColor } from '../domain/escape';
+import type { BriefingGroup } from '../domain/print';
 import type { ListGroupBy, Member, Priority, Project, Task, TaskGroup, TaskStatus } from '../domain/types';
 import { subtaskProgress } from '../domain/tasks';
 
@@ -61,6 +62,39 @@ export function renderProjectNav(projects: Project[], tasks: Task[], activeId: s
           <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">${open}</span>
         </button>
         ${canDelete ? `<button type="button" data-action="delete-project" data-project-id="${escapeHTML(project.id)}" aria-label="Delete department" class="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl text-slate-800 hover:text-rose-800 dark:text-slate-100 dark:hover:text-rose-200">×</button>` : ''}
+      </div>`;
+  }).join('');
+}
+
+export function renderAccessRequests(members: Member[]): string {
+  const pending = members.filter((member) => member.status === 'pending');
+  if (pending.length === 0) return '<p class="px-2 text-xs text-slate-700 dark:text-slate-200">No pending requests.</p>';
+  return pending.map((member) => {
+    const label = member.email.split('@')[0] || member.name;
+    return `
+      <div class="rounded-xl border border-slate-300 px-2 py-2 dark:border-slate-600">
+        <p class="text-sm font-semibold text-slate-900 dark:text-slate-50">${escapeHTML(member.name)}</p>
+        <p class="text-xs text-slate-700 dark:text-slate-200">${escapeHTML(member.email)}</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button type="button" data-action="approve-faculty" data-member-uid="${escapeHTML(member.uid)}" class="min-h-11 rounded-xl bg-indigo-700 px-3 text-xs font-semibold text-white">Approve ${escapeHTML(label)} as Faculty</button>
+          <button type="button" data-action="approve-admin" data-member-uid="${escapeHTML(member.uid)}" class="min-h-11 rounded-xl border border-slate-400 px-3 text-xs font-semibold">Approve ${escapeHTML(label)} as Admin</button>
+          <button type="button" data-action="deny-access" data-member-uid="${escapeHTML(member.uid)}" class="min-h-11 rounded-xl border border-rose-700 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200">Deny ${escapeHTML(label)}</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+export function renderStaffRoles(members: Member[], lastAdminUid: string | null): string {
+  return members.map((member) => {
+    const selectId = `role-select-${member.uid}`;
+    const locked = lastAdminUid === member.uid;
+    return `
+      <div class="rounded-xl border border-slate-300 px-2 py-2 dark:border-slate-600">
+        <label for="${escapeHTML(selectId)}" class="block text-xs font-semibold text-slate-800 dark:text-slate-100">Role for ${escapeHTML(member.name)}</label>
+        <select id="${escapeHTML(selectId)}" data-role-member="${escapeHTML(member.uid)}" class="mt-1 min-h-11 w-full rounded-xl border border-slate-400 bg-white px-2 text-sm dark:bg-surface-950" ${locked ? 'aria-describedby="staff-roles-status"' : ''}>
+          <option value="admin" ${member.role === 'admin' ? 'selected' : ''}>Admin</option>
+          <option value="faculty" ${member.role === 'faculty' ? 'selected' : ''}>Faculty</option>
+        </select>
       </div>`;
   }).join('');
 }
@@ -166,6 +200,35 @@ export function renderSubtasks(task: Task): string {
       <span class="flex-1 text-sm text-slate-900 dark:text-slate-50 ${subtask.done ? 'line-through' : ''}">${escapeHTML(subtask.title)}</span>
       <button type="button" data-action="delete-subtask" data-subtask-id="${escapeHTML(subtask.id)}" aria-label="${escapeHTML(`Delete subtask ${subtask.title}`)}" class="min-h-11 min-w-11 rounded-xl text-rose-800 dark:text-rose-200">×</button>
     </div>`).join('');
+}
+
+export function renderPrintBriefing(groups: BriefingGroup[], viewTitle: string, printDate: string): string {
+  const body = groups.length === 0
+    ? '<p>No tasks match the current filter.</p>'
+    : groups.map((group) => `
+        <section class="print-group">
+          <h2>${escapeHTML(group.label)}</h2>
+          <table>
+            <thead>
+              <tr><th>Title</th><th>Assignee</th><th>Due date</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              ${group.rows.map((row) => `<tr>
+                <td>${escapeHTML(row.title)}</td>
+                <td>${escapeHTML(row.assignee)}</td>
+                <td>${escapeHTML(row.dueDate)}</td>
+                <td>${escapeHTML(row.status)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </section>`).join('');
+  return `
+    <header>
+      <h1>TaskFlow staff briefing</h1>
+      <p id="print-briefing-date">Printed ${escapeHTML(printDate)}</p>
+      <p>${escapeHTML(viewTitle)}</p>
+    </header>
+    ${body}`;
 }
 
 export function renderHeaderAuth(name: string, roleLabel: string): string {

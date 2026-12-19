@@ -8,6 +8,9 @@ export interface FirebaseConfig {
   storageBucket?: string;
   messagingSenderId?: string;
   appId?: string;
+  authEmulator?: string;
+  firestoreEmulatorHost?: string;
+  firestoreEmulatorPort?: number;
 }
 
 export const SAMPLE_API_KEY = 'AIzaSyYourApiKeyHere';
@@ -56,17 +59,40 @@ export async function connectFirebase(config: FirebaseConfig): Promise<CloudHand
   }
   const app = (sdk.initializeApp as (cfg: FirebaseConfig) => unknown)(config);
   const auth = (sdk.getAuth as (app: unknown) => unknown)(app);
+  const usingEmulator = Boolean(config.authEmulator || config.firestoreEmulatorHost);
   let db: unknown;
-  try {
-    const cache = (sdk.persistentLocalCache as (opts: unknown) => unknown)({
-      tabManager: (sdk.persistentMultipleTabManager as () => unknown)(),
-    });
-    db = (sdk.initializeFirestore as (app: unknown, opts: unknown) => unknown)(app, { localCache: cache });
-  } catch (error) {
-    console.warn('Firestore offline persistence is unavailable in this browser.', error);
+  if (usingEmulator) {
     db = (sdk.getFirestore as (app: unknown) => unknown)(app);
+  } else {
+    try {
+      const cache = (sdk.persistentLocalCache as (opts: unknown) => unknown)({
+        tabManager: (sdk.persistentMultipleTabManager as () => unknown)(),
+      });
+      db = (sdk.initializeFirestore as (app: unknown, opts: unknown) => unknown)(app, { localCache: cache });
+    } catch (error) {
+      console.warn('Firestore offline persistence is unavailable in this browser.', error);
+      db = (sdk.getFirestore as (app: unknown) => unknown)(app);
+    }
+  }
+  if (config.authEmulator) {
+    (sdk.connectAuthEmulator as (auth: unknown, url: string, opts: { disableWarnings: boolean }) => void)(
+      auth,
+      config.authEmulator,
+      { disableWarnings: true },
+    );
+  }
+  if (config.firestoreEmulatorHost) {
+    (sdk.connectFirestoreEmulator as (db: unknown, host: string, port: number) => void)(
+      db,
+      config.firestoreEmulatorHost,
+      config.firestoreEmulatorPort || 8080,
+    );
   }
   return { sdk, auth, db };
+}
+
+export function configUsesEmulator(config: FirebaseConfig): boolean {
+  return Boolean(config.authEmulator || config.firestoreEmulatorHost);
 }
 
 export function normalizeDomain(value: string): string {

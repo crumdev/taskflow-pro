@@ -1,6 +1,6 @@
 # TaskFlow Pro
 
-A shared task board for school staff. It runs as **one HTML file**, talks to Firebase only when you connect a project, and is meant to stay on Firebase's **free Spark plan**.
+A shared task board for school staff. It runs as **one HTML file plus `sw.js`**, talks to Firebase only when you connect a project, and is meant to stay on Firebase's **free Spark plan**.
 
 **New here? Start with [Getting started on Firebase](docs/GETTING-STARTED-FIREBASE.md).** That guide is written for school staff: what to click, what success looks like, and the mistakes that cost people an afternoon. Hosting cost is **$0** if you do not add a billing account. The free limits that matter are listed in that guide.
 
@@ -13,31 +13,31 @@ npm install
 npm run dev
 ```
 
-Open the local address the terminal prints. Sample departments and tasks load in the browser. **Demo Mode → Preview Staff Sign-In** lets you try an admin or a teacher without Google.
+Open the local address the terminal prints. Sample departments and tasks load in the browser. **Demo Mode → Preview Staff Sign-In** lets you try an admin or a faculty member without Google.
 
 ```bash
 npm test
 ```
 
-That runs the unit tests and the browser tests. The browser tests build the page first.
+That runs the unit tests and the browser tests. The browser tests build the page first. Emulator tests are separate so this command stays fast.
 
 ```bash
 npm run build
 ```
 
-Writes the page you can host: `dist/index.html`, `taskflow-pro.html`, and `index.html`. Edit files in `src/`, then build again. Do not hand-edit the built HTML.
+Writes the files you can host: `dist/index.html`, `dist/sw.js`, `taskflow-pro.html`, `index.html`, and `sw.js`. Edit files in `src/`, then build again. Do not hand-edit the built HTML or the service worker.
 
 ```bash
 npm run deploy
 ```
 
-Publishes that file and `firebase/firestore.rules` to the Firebase project named in `.firebaserc`. Sign in first with `npx firebase-tools login` using the school's Google Workspace account. Details are in the getting-started guide.
+Publishes the HTML file, `sw.js`, and `firebase/firestore.rules` to the Firebase project named in `.firebaserc`. Sign in first with `npx firebase-tools login` using the school's Google Workspace account. Details are in the getting-started guide.
 
 ## How it is put together
 
-TypeScript in `src/` is the source. Vite bundles it into one self-contained HTML file so a school can host it without a Node server. Tailwind is built into that file. The Firebase SDK is downloaded only after someone pastes their own web config, so the repo does not contain a real API key.
+TypeScript in `src/` is the source. Vite bundles the board into one self-contained HTML file so a school can host it without a Node server. `sw.js` sits beside that file so the board can open offline after the first visit. Tailwind is built into the HTML file. The Firebase SDK is downloaded only after someone pastes their own web config, so the repo does not contain a real API key.
 
-Roles are admin and teacher. Admins can delete departments and reset the workspace. The same split is in the Firestore rules. Why those choices were made, and what is not done yet, is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
+Roles are admin and faculty. Admins can delete departments, reset the workspace, and change staff roles. The last admin cannot be demoted. The same split is in the Firestore rules. A member saved earlier as `teacher` is treated as faculty. Why those choices were made is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
 
 This board is for staff tasks and to-dos.
 
@@ -45,8 +45,25 @@ This board is for staff tasks and to-dos.
 
 | Command | What it runs |
 | --- | --- |
-| `npm run test:unit` | Domain tests (filters, dates, roles, escaping, storage) |
+| `npm run test:unit` | Domain tests (filters, dates, roles, calendar, print, service worker policy, escaping, storage) |
 | `npm run test:e2e` | Playwright against the built page, including axe |
-| `npm test` | Both |
+| `npm test` | Both of the above |
+| `npm run test:emulator` | Firestore rules and two-window sync against the Firebase Auth and Firestore emulators |
 
-Browser tests live in `tests/` with their own `package.json`. GitHub Actions runs both on pull requests (`.github/workflows/test.yml`). Publishing from GitHub is optional (`.github/workflows/deploy-firebase.yml`). The normal publish path is `npm run deploy` from a school computer.
+Browser tests live in `tests/` with their own `package.json`. GitHub Actions runs the fast suite and the emulator suite on pull requests (`.github/workflows/test.yml`). The emulator job needs Java 21. Publishing from GitHub is optional (`.github/workflows/deploy-firebase.yml`). The normal publish path is `npm run deploy` from a school computer.
+
+A push to `master` also publishes the same `index.html` and `sw.js` to GitHub Pages (`.github/workflows/pages.yml`). The project site is `https://crumdev.github.io/taskflow-pro/`. That copy opens in local demo mode until someone pastes a Firebase config. The service worker is registered under `/taskflow-pro/`, so offline open still works on that subpath.
+
+## Check by hand each release
+
+The emulator cannot finish a real Google sign-in. After `npm run deploy`, open the live `.web.app` site and confirm:
+
+- [ ] The first Google account to open a fresh workspace becomes the admin.
+- [ ] A later account, including a personal `@gmail.com` account, sees “Waiting for an admin to approve you” and cannot open the board.
+- [ ] An admin can approve that request as faculty or admin, or deny it. A denied person can request access again.
+- [ ] Auto-approve is off until an admin turns it on for a trusted domain. A matching school email then skips the queue. A personal account still waits.
+- [ ] An admin can promote a faculty member, and the last remaining admin cannot be demoted.
+- [ ] A task added in one window appears in a second signed-in window.
+- [ ] After one visit, the site still opens with the network turned off.
+- [ ] A task with a due date can be added to Google Calendar and downloaded as `.ics`.
+- [ ] Print preview shows the current filter grouped by department.

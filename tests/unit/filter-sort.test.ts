@@ -11,7 +11,7 @@ const projects = [
 
 const members = [
   { uid: 'staff-sarah', name: 'Sarah Jenkins (Principal)', email: 's@school.edu', photoURL: '', role: 'admin' as const },
-  { uid: 'staff-elena', name: 'Elena Rostova (IEP Coord)', email: 'e@school.edu', photoURL: '', role: 'teacher' as const },
+  { uid: 'staff-elena', name: 'Elena Rostova (IEP Coord)', email: 'e@school.edu', photoURL: '', role: 'faculty' as const },
 ];
 
 function filter(partial: Record<string, unknown> = {}) {

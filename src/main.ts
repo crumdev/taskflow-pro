@@ -1,17 +1,23 @@
+import { membershipStatus, nextMembershipOnSignIn, reRequestAccess } from './domain/access';
+import { calendarExportForTask } from './domain/calendar';
 import { getTodayISO } from './domain/dates';
 import { escapeHTML } from './domain/escape';
 import { getFilteredTasks, groupTasks, sortTasks } from './domain/filter';
+import { briefingRows, formatPrintDate } from './domain/print';
 import { spawnNextOccurrence } from './domain/recurrence';
-import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canResetWorkspace, effectiveRole } from './domain/roles';
+import { LAST_ADMIN_MESSAGE, applyRoleChange, isLastAdmin } from './domain/role-change';
+import { canCreateDepartment, canDeleteDepartment, canDeleteTask, canEditTasks, canManageRoles, canResetWorkspace, effectiveRole, normalizeRole } from './domain/roles';
 import { firestoreRulesForDomain } from './domain/rules';
 import { sanitizeMember, sanitizeProject, sanitizeTask, sanitizeWorkspaceImport } from './domain/sanitize';
 import { createSeed } from './domain/seed';
 import { STORAGE_KEYS, createSafeStorage, type KeyValueStore } from './domain/storage';
 import { detachDepartment, subtaskProgress } from './domain/tasks';
+import { serviceWorkerHref } from './sw/register';
 import type { ListGroupBy, ListSortBy, Member, Priority, Project, Recurrence, Role, Task, TaskStatus } from './domain/types';
 import {
   SAMPLE_API_KEY,
   connectFirebase,
+  configUsesEmulator,
   emailAllowed,
   normalizeDomain,
   roleForNewMember,
@@ -19,7 +25,7 @@ import {
   type CloudHandles,
   type FirebaseConfig,
 } from './firebase/client';
-import { renderBoard, renderHeaderAuth, renderList, renderProjectNav, renderSelectOptions, renderStaffList, renderSubtasks } from './ui/render';
+import { renderAccessRequests, renderBoard, renderHeaderAuth, renderList, renderPrintBriefing, renderProjectNav, renderSelectOptions, renderStaffList, renderStaffRoles, renderSubtasks } from './ui/render';
 
 const PROJECT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#0ea5e9', '#8b5cf6'];
 
@@ -54,6 +60,9 @@ const state = {
   allowedDomain: '',
   workspaceId: 'default-school',
   currentUser: null as CurrentUser | null,
+  membership: 'approved' as 'pending' | 'approved' | 'denied',
+  autoApproveDomain: false,
+  trustedDomain: '',
   firebaseReady: false,
   cloudConnected: false,
   unauthorizedDomain: false,
@@ -286,9 +295,46 @@ function renderWorkspace(): void {
     const groups = groupTasks(tasks, state.listGroupBy, state.projects, state.members);
     container.innerHTML = renderList(groups, state.projects, state.members, getTodayISO(), state.listGroupBy);
   }
+  renderPrintBriefingIfNeeded(tasks);
+}
+
+function renderPrintBriefingIfNeeded(tasks = sortTasks(filteredTasks(), state.listSortBy)): void {
+  const briefing = $('print-briefing');
+  if (!briefing) return;
+  if (!window.matchMedia('print').matches) {
+    briefing.innerHTML = '';
+    return;
+  }
+  briefing.innerHTML = renderPrintBriefing(
+    briefingRows({ tasks, projects: state.projects, members: state.members }),
+    viewTitle(),
+    formatPrintDate(new Date()),
+  );
+}
+
+function renderAccessGate(): void {
+  const gate = $('access-gate');
+  const shell = $('app-shell');
+  const blocked = Boolean(state.currentUser && !state.currentUser.isPreview && state.membership !== 'approved');
+  gate?.toggleAttribute('hidden', !blocked);
+  shell?.toggleAttribute('hidden', blocked);
+  const heading = $('access-gate-heading');
+  const copy = $('access-gate-copy');
+  const again = $('access-rerequest-btn');
+  if (state.membership === 'denied') {
+    if (heading) heading.textContent = 'Your access request was denied';
+    if (copy) copy.textContent = 'An admin denied this account. You can request access again, and an admin will review it.';
+    again?.removeAttribute('hidden');
+  } else {
+    if (heading) heading.textContent = 'Waiting for an admin to approve you';
+    if (copy) copy.textContent = 'Your sign-in worked. An admin has to approve this account before you can see the staff board.';
+    again?.setAttribute('hidden', '');
+  }
 }
 
 function renderChrome(): void {
+  renderAccessGate();
+  if (state.currentUser && !state.currentUser.isPreview && state.membership !== 'approved') return;
   applyAccess();
   const counts: Record<string, number> = {
     my: getFilteredTasks({ ...filterBase(), filterType: 'smart', filterValue: 'my', searchQuery: '' }).length,
@@ -310,15 +356,35 @@ function renderChrome(): void {
       canDeleteDepartment(role()),
     );
   }
+  const approvedMembers = state.members.filter((member) => membershipStatus(member) === 'approved');
   const staff = $('staff-directory-list');
   if (staff) {
-    staff.innerHTML = renderStaffList(state.members, visibleForCounts(), state.filterType === 'assignee' ? state.filterValue : '');
+    staff.innerHTML = renderStaffList(approvedMembers, visibleForCounts(), state.filterType === 'assignee' ? state.filterValue : '');
   }
+  const requests = $('access-requests-list');
+  if (requests) requests.innerHTML = renderAccessRequests(state.members);
+  const autoToggle = document.getElementById('auto-approve-toggle') as HTMLInputElement | null;
+  const trusted = document.getElementById('trusted-domain-input') as HTMLInputElement | null;
+  if (autoToggle) autoToggle.checked = state.autoApproveDomain;
+  if (trusted && document.activeElement !== trusted) trusted.value = state.trustedDomain;
   const staffBadge = $('staff-count-badge');
-  if (staffBadge) staffBadge.textContent = `${state.members.length} staff`;
+  if (staffBadge) staffBadge.textContent = `${approvedMembers.length} staff`;
+  const rolesList = $('staff-roles-list');
+  const rolesStatus = $('staff-roles-status');
+  const lastAdmin = state.members.find((member) => isLastAdmin(state.members, member.uid));
+  if (rolesList) {
+    rolesList.innerHTML = canManageRoles(role())
+      ? renderStaffRoles(approvedMembers, lastAdmin?.uid ?? null)
+      : '';
+  }
+  if (rolesStatus) {
+    rolesStatus.textContent = canManageRoles(role()) && lastAdmin
+      ? LAST_ADMIN_MESSAGE
+      : '';
+  }
   const header = $('header-auth-container');
   if (header) {
-    const roleLabel = state.currentUser?.role === 'admin' ? 'Admin' : state.currentUser ? 'Teacher' : '';
+    const roleLabel = state.currentUser?.role === 'admin' ? 'Admin' : state.currentUser ? 'Faculty' : '';
     header.innerHTML = renderHeaderAuth(state.currentUser?.name || '', roleLabel);
   }
   const banner = $('onboarding-banner');
@@ -386,6 +452,7 @@ function populateDrawer(task: Task): void {
   }
   const complete = $('drawer-complete-text');
   if (complete) complete.textContent = task.status === 'done' ? 'Completed' : 'Mark Complete';
+  updateCalendarActions(task);
   const editable = canEditTasks(role());
   document.querySelectorAll<HTMLElement>('#drawer-body input, #drawer-body select, #drawer-body textarea, #subtask-form button, #drawer-complete-btn').forEach((element) => {
     (element as HTMLInputElement).disabled = !editable && element.id !== 'drawer-title' ? !editable : !editable;
@@ -405,6 +472,44 @@ function refreshSubtasks(): void {
   bar.style.width = `${stats.percent}%`;
 }
 
+function updateCalendarActions(task: Task): void {
+  const exported = calendarExportForTask(task);
+  const google = document.getElementById('drawer-google-calendar') as HTMLAnchorElement | null;
+  const download = document.getElementById('drawer-ics-download') as HTMLButtonElement | null;
+  const status = $('drawer-calendar-status');
+  if (google) {
+    if (exported.enabled && exported.googleUrl) {
+      google.hidden = false;
+      google.href = exported.googleUrl;
+      google.removeAttribute('aria-disabled');
+    } else {
+      google.hidden = true;
+      google.removeAttribute('href');
+    }
+  }
+  if (download) download.disabled = !exported.enabled;
+  if (status) status.textContent = exported.reason;
+}
+
+function downloadActiveIcs(): void {
+  const task = activeTask();
+  if (!task) return;
+  const exported = calendarExportForTask(task);
+  if (!exported.enabled || !exported.ics || !exported.filename) {
+    showToast(exported.reason);
+    return;
+  }
+  const blob = new Blob([exported.ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = exported.filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function saveDrawer(): void {
   const task = activeTask();
   if (!task || !canEditTasks(role())) return;
@@ -421,6 +526,7 @@ function saveDrawer(): void {
   task.updatedBy = state.currentUser?.name || 'Local Staff';
   persist();
   renderWorkspace();
+  updateCalendarActions(task);
   void syncTask(task);
 }
 
@@ -450,6 +556,92 @@ async function syncTask(task: Task): Promise<void> {
   } catch (error) {
     console.warn('Could not save this task to Firestore.', error);
   }
+}
+
+async function syncProject(project: Project): Promise<void> {
+  if (!cloud || !state.cloudConnected) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; setDoc: Function };
+    await sdk.setDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'projects', project.id), project, { merge: true });
+  } catch (error) {
+    console.warn('Could not save this department to Firestore.', error);
+  }
+}
+
+async function deleteCloudTask(taskId: string): Promise<void> {
+  if (!cloud || !state.cloudConnected) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; deleteDoc: Function };
+    await sdk.deleteDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'tasks', taskId));
+  } catch (error) {
+    console.warn('Could not delete this task from Firestore.', error);
+  }
+}
+
+function stopCloudListeners(): void {
+  unsubscribers.forEach((stop) => stop());
+  unsubscribers = [];
+}
+
+function subscribeWorkspace(): void {
+  if (!cloud || !state.cloudConnected) return;
+  stopCloudListeners();
+  const sdk = cloud.sdk as unknown as {
+    collection: Function;
+    onSnapshot: Function;
+  };
+  let seededTasks = false;
+  let seededProjects = false;
+  const listen = (name: 'tasks' | 'projects' | 'members', apply: (rows: unknown[]) => void) => {
+    const stop = sdk.onSnapshot(
+      sdk.collection(cloud?.db, 'workspaces', state.workspaceId, name),
+      (snapshot: { docs: Array<{ id: string; data: () => Record<string, unknown> }> }) => {
+        apply(snapshot.docs.map((item) => ({ id: item.id, ...item.data() })));
+        persist();
+        renderChrome();
+      },
+      (error: unknown) => console.warn(`Could not listen for ${name}.`, error),
+    ) as () => void;
+    unsubscribers.push(stop);
+  };
+  listen('tasks', (rows) => {
+    if (!seededTasks && rows.length === 0 && state.tasks.length > 0) {
+      seededTasks = true;
+      state.tasks.forEach((task) => {
+        void syncTask(task);
+      });
+      return;
+    }
+    seededTasks = true;
+    state.tasks = rows.flatMap((item) => {
+      const task = sanitizeTask(item);
+      return task ? [task] : [];
+    });
+  });
+  listen('projects', (rows) => {
+    if (!seededProjects && rows.length === 0 && state.projects.length > 0) {
+      seededProjects = true;
+      state.projects.forEach((project) => {
+        void syncProject(project);
+      });
+      return;
+    }
+    seededProjects = true;
+    state.projects = rows.flatMap((item) => {
+      const project = sanitizeProject(item);
+      return project ? [project] : [];
+    });
+  });
+  listen('members', (rows) => {
+    state.members = rows.flatMap((item) => {
+      const member = sanitizeMember(item);
+      return member ? [member] : [];
+    });
+    if (state.currentUser && !state.currentUser.isPreview) {
+      const self = state.members.find((member) => member.uid === state.currentUser?.uid);
+      if (self) state.currentUser.role = self.role;
+    }
+  });
 }
 
 function setTaskStatus(task: Task, status: TaskStatus): void {
@@ -510,6 +702,7 @@ function createDepartment(event: Event): void {
   const project: Project = { id: generateId('dept'), name, color: state.selectedColor };
   state.projects.push(project);
   persist();
+  void syncProject(project);
   closeModal('new-project-modal');
   state.filterType = 'project';
   state.filterValue = project.id;
@@ -542,6 +735,7 @@ function deleteActiveTask(): void {
   if (!task || !canDeleteTask(role())) return;
   state.tasks = state.tasks.filter((item) => item.id !== task.id);
   persist();
+  void deleteCloudTask(task.id);
   closeDrawer();
   renderChrome();
 }
@@ -692,58 +886,116 @@ async function initFirebase(promptSignIn: boolean): Promise<void> {
       return;
     }
     const email = (user.email || '').toLowerCase();
-    if (!emailAllowed(email, state.allowedDomain)) {
-      await sdk.signOut(cloud?.auth);
-      showToast(`Only @${state.allowedDomain} accounts can sign in.`);
-      return;
-    }
     state.currentUser = {
       uid: user.uid,
       name: user.displayName || email.split('@')[0] || 'Staff',
       email,
       photoURL: user.photoURL || '',
-      role: 'teacher',
+      role: 'faculty',
       isPreview: false,
     };
     state.cloudConnected = true;
     await ensureCloudMember();
+    if (state.membership === 'approved') subscribeWorkspace();
+    else listenForOwnMembership();
     renderChrome();
   });
+  if (configUsesEmulator(config)) {
+    (window as unknown as { taskflowEmulatorSignIn?: (email: string, password: string) => Promise<void> }).taskflowEmulatorSignIn = emulatorSignIn;
+  }
   updateSyncIndicators();
   if (promptSignIn) await signInWithGoogle();
+}
+
+async function emulatorSignIn(email: string, password: string): Promise<void> {
+  if (!cloud) throw new Error('Firebase is not connected.');
+  const sdk = cloud.sdk as unknown as {
+    signInWithEmailAndPassword: (auth: unknown, email: string, password: string) => Promise<unknown>;
+  };
+  await sdk.signInWithEmailAndPassword(cloud.auth, email, password);
+  closeModal('sync-modal');
+}
+
+function applyOwnMembership(member: Member): void {
+  state.membership = membershipStatus(member);
+  if (state.currentUser) state.currentUser.role = member.role;
+  const idx = state.members.findIndex((item) => item.uid === member.uid);
+  if (idx >= 0) state.members[idx] = member;
+  else state.members.push(member);
 }
 
 async function ensureCloudMember(): Promise<void> {
   if (!cloud || !state.currentUser || state.currentUser.isPreview) return;
   const sdk = cloud.sdk as unknown as { doc: Function; getDoc: Function; setDoc: Function };
   const settingsRef = sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'settings', 'config');
-  const settingsSnap = await sdk.getDoc(settingsRef);
-  if (!settingsSnap.exists()) {
-    await sdk.setDoc(settingsRef, { adminUids: [state.currentUser.uid] });
+  let settingsSnap = await sdk.getDoc(settingsRef);
+  const firstUser = !settingsSnap.exists();
+  if (firstUser) {
+    await sdk.setDoc(settingsRef, {
+      adminUids: [state.currentUser.uid],
+      autoApproveDomain: false,
+      trustedDomain: '',
+    });
+    settingsSnap = await sdk.getDoc(settingsRef);
   }
-  const adminUids = ((await sdk.getDoc(settingsRef)).data()?.adminUids || []) as string[];
+  const settings = settingsSnap.data() || {};
+  state.autoApproveDomain = settings.autoApproveDomain === true;
+  state.trustedDomain = typeof settings.trustedDomain === 'string' ? settings.trustedDomain : '';
   const memberRef = sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', state.currentUser.uid);
   const memberSnap = await sdk.getDoc(memberRef);
-  const role = memberSnap.exists() ? (memberSnap.data().role as Role) : roleForNewMember(state.currentUser.uid, adminUids);
-  const member: Member = {
-    uid: state.currentUser.uid,
-    name: state.currentUser.name,
-    email: state.currentUser.email,
-    photoURL: state.currentUser.photoURL,
-    role,
-  };
   if (memberSnap.exists()) {
-    await sdk.setDoc(memberRef, { ...member, role: memberSnap.data().role }, { merge: true });
-    state.currentUser.role = memberSnap.data().role as Role;
+    const storedRole = memberSnap.data().role;
+    const role = normalizeRole(storedRole);
+    const status = membershipStatus(memberSnap.data());
+    const member: Member = {
+      uid: state.currentUser.uid,
+      name: state.currentUser.name,
+      email: state.currentUser.email,
+      photoURL: state.currentUser.photoURL,
+      role,
+      status,
+    };
+    if (storedRole === 'teacher' || !memberSnap.data().status) {
+      await sdk.setDoc(memberRef, member, { merge: true });
+    }
+    applyOwnMembership(member);
   } else {
+    const created = nextMembershipOnSignIn({
+      isFirstUser: firstUser || (Array.isArray(settings.adminUids) && settings.adminUids.includes(state.currentUser.uid)),
+      autoApproveDomain: state.autoApproveDomain,
+      trustedDomain: state.trustedDomain,
+      verifiedEmail: state.currentUser.email,
+    });
+    const member: Member = {
+      uid: state.currentUser.uid,
+      name: state.currentUser.name,
+      email: state.currentUser.email,
+      photoURL: state.currentUser.photoURL,
+      role: created.role,
+      status: created.status,
+    };
     await sdk.setDoc(memberRef, member);
-    state.currentUser.role = role;
+    applyOwnMembership(member);
   }
-  const idx = state.members.findIndex((item) => item.uid === member.uid);
-  const stored = { ...member, role: state.currentUser.role };
-  if (idx >= 0) state.members[idx] = stored;
-  else state.members.push(stored);
   persist();
+}
+
+function listenForOwnMembership(): void {
+  if (!cloud || !state.currentUser) return;
+  stopCloudListeners();
+  const sdk = cloud.sdk as unknown as { doc: Function; onSnapshot: Function };
+  const stop = sdk.onSnapshot(
+    sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', state.currentUser.uid),
+    (snapshot: { exists: () => boolean; data: () => Record<string, unknown> }) => {
+      if (!snapshot.exists() || !state.currentUser) return;
+      const member = sanitizeMember({ uid: state.currentUser.uid, ...snapshot.data() });
+      if (!member) return;
+      applyOwnMembership(member);
+      if (state.membership === 'approved') subscribeWorkspace();
+      renderChrome();
+    },
+  ) as () => void;
+  unsubscribers.push(stop);
 }
 
 async function signInWithGoogle(): Promise<void> {
@@ -767,12 +1019,6 @@ async function signInWithGoogle(): Promise<void> {
   provider.setCustomParameters({ prompt: 'select_account', ...(state.allowedDomain ? { hd: state.allowedDomain } : {}) });
   try {
     const result = await sdk.signInWithPopup(cloud.auth, provider);
-    const email = String(result?.user?.email || '').toLowerCase();
-    if (!emailAllowed(email, state.allowedDomain)) {
-      await sdk.signOut(cloud.auth);
-      showToast(`Only @${state.allowedDomain} accounts can sign in.`);
-      return;
-    }
     state.unauthorizedDomain = false;
     closeModal('sync-modal');
   } catch (error) {
@@ -803,7 +1049,7 @@ function previewSignIn(): void {
   const select = document.getElementById('preview-staff-select') as HTMLSelectElement | null;
   const member = state.members.find((item) => item.uid === select?.value) || state.members[0];
   if (!member) return;
-  state.currentUser = { ...member, isPreview: true };
+  state.currentUser = { ...member, role: normalizeRole(member.role), isPreview: true };
   closeModal('sync-modal');
   renderChrome();
 }
@@ -811,9 +1057,109 @@ function previewSignIn(): void {
 function signOut(): void {
   state.currentUser = null;
   state.cloudConnected = false;
+  state.membership = 'approved';
+  stopCloudListeners();
   if (cloud) {
     const signOutFn = cloud.sdk.signOut as ((auth: unknown) => Promise<void>) | undefined;
     void signOutFn?.(cloud.auth);
+  }
+  renderChrome();
+}
+
+async function reviewAccess(uid: string, status: 'approved' | 'denied', nextRole: Role): Promise<void> {
+  if (!canManageRoles(role()) || !cloud || !state.cloudConnected) return;
+  const member = state.members.find((item) => item.uid === uid);
+  if (!member) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; writeBatch: Function; updateDoc: Function };
+    if (status === 'approved' && nextRole === 'admin') {
+      const batch = sdk.writeBatch(cloud.db);
+      batch.update(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', uid), { status, role: nextRole });
+      const adminUids = [...new Set([...state.members.filter((item) => item.role === 'admin').map((item) => item.uid), uid])];
+      batch.update(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'settings', 'config'), { adminUids });
+      await batch.commit();
+    } else {
+      await sdk.updateDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', uid), { status, role: status === 'denied' ? member.role : nextRole });
+    }
+  } catch (error) {
+    console.warn('Could not review that access request.', error);
+    showToast('That access request could not be updated.');
+  }
+}
+
+async function rerequestAccess(): Promise<void> {
+  if (!cloud || !state.currentUser) return;
+  const next = reRequestAccess(state.membership);
+  if (!next.ok) return;
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; updateDoc: Function };
+    await sdk.updateDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', state.currentUser.uid), { status: 'pending' });
+    state.membership = 'pending';
+    renderChrome();
+  } catch (error) {
+    console.warn('Could not send the access request again.', error);
+  }
+}
+
+async function saveAutoApprove(): Promise<void> {
+  if (!canManageRoles(role()) || !cloud || !state.cloudConnected) return;
+  const toggle = document.getElementById('auto-approve-toggle') as HTMLInputElement | null;
+  const domainInput = document.getElementById('trusted-domain-input') as HTMLInputElement | null;
+  const autoApproveDomain = Boolean(toggle?.checked);
+  const trustedDomain = (domainInput?.value || '').trim().toLowerCase();
+  try {
+    const sdk = cloud.sdk as unknown as { doc: Function; updateDoc: Function };
+    await sdk.updateDoc(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'settings', 'config'), {
+      autoApproveDomain,
+      trustedDomain,
+    });
+    state.autoApproveDomain = autoApproveDomain;
+    state.trustedDomain = trustedDomain;
+    const status = $('auto-approve-status');
+    if (status) status.textContent = autoApproveDomain ? `Auto-approve is on for @${trustedDomain}.` : 'Auto-approve is off. New sign-ins wait for an admin.';
+  } catch (error) {
+    console.warn('Could not save the approval setting.', error);
+    showToast('Only an admin can change auto-approve.');
+  }
+}
+
+async function changeMemberRole(uid: string, nextRole: Role): Promise<void> {
+  const result = applyRoleChange({
+    actorRole: role(),
+    members: state.members,
+    targetUid: uid,
+    nextRole,
+  });
+  if (!result.ok) {
+    showToast(result.message);
+    const status = $('staff-roles-status');
+    if (status) status.textContent = result.message;
+    renderChrome();
+    return;
+  }
+  state.members = result.members;
+  if (state.currentUser) {
+    const self = result.members.find((member) => member.uid === state.currentUser?.uid);
+    if (self) state.currentUser.role = self.role;
+  }
+  persist();
+  if (cloud && state.cloudConnected) {
+    try {
+      const sdk = cloud.sdk as unknown as {
+        doc: Function;
+        writeBatch: Function;
+      };
+      const batch = sdk.writeBatch(cloud.db);
+      const member = result.members.find((item) => item.uid === uid);
+      if (member) {
+        batch.update(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'members', uid), { role: member.role });
+      }
+      batch.update(sdk.doc(cloud.db, 'workspaces', state.workspaceId, 'settings', 'config'), { adminUids: result.adminUids });
+      await batch.commit();
+    } catch (error) {
+      console.warn('Could not save the role change to Firestore.', error);
+      showToast('The role change could not be saved to the shared board.');
+    }
   }
   renderChrome();
 }
@@ -828,8 +1174,7 @@ function resetDemo(): void {
   state.firebaseReady = false;
   state.cloudConnected = false;
   state.currentUser = null;
-  unsubscribers.forEach((stop) => stop());
-  unsubscribers = [];
+  stopCloudListeners();
   cloud = null;
   const config = document.getElementById('firebase-config-input') as HTMLTextAreaElement | null;
   if (config) config.value = '';
@@ -874,6 +1219,11 @@ function onClick(event: MouseEvent): void {
   else if (action === 'close-sync') closeModal('sync-modal');
   else if (action === 'preview-sign-in') previewSignIn();
   else if (action === 'sign-out') signOut();
+  else if (action === 'save-auto-approve') void saveAutoApprove();
+  else if (action === 'approve-faculty' && control.dataset.memberUid) void reviewAccess(control.dataset.memberUid, 'approved', 'faculty');
+  else if (action === 'approve-admin' && control.dataset.memberUid) void reviewAccess(control.dataset.memberUid, 'approved', 'admin');
+  else if (action === 'deny-access' && control.dataset.memberUid) void reviewAccess(control.dataset.memberUid, 'denied', 'faculty');
+  else if (action === 'rerequest-access') void rerequestAccess();
   else if (action === 'export-json') exportJson();
   else if (action === 'dismiss-onboarding') {
     state.onboardingDismissed = true;
@@ -891,6 +1241,7 @@ function onClick(event: MouseEvent): void {
     const task = state.tasks.find((item) => item.id === taskId);
     if (task) setTaskStatus(task, task.status === 'done' ? 'todo' : 'done');
   } else if (action === 'close-drawer') closeDrawer();
+  else if (action === 'download-ics') downloadActiveIcs();
   else if (action === 'delete-task') deleteActiveTask();
   else if (action === 'toggle-complete-drawer') {
     const task = activeTask();
@@ -952,6 +1303,12 @@ function bind(): void {
     field.addEventListener('change', () => saveDrawer());
   });
   document.getElementById('import-json-input')?.addEventListener('change', importJson);
+  document.getElementById('staff-roles-list')?.addEventListener('change', (event) => {
+    const select = (event.target as HTMLElement | null)?.closest<HTMLSelectElement>('select[data-role-member]');
+    if (!select?.dataset.roleMember) return;
+    const nextRole = select.value === 'admin' ? 'admin' : 'faculty';
+    void changeMemberRole(select.dataset.roleMember, nextRole);
+  });
   document.addEventListener('dragstart', (event) => {
     const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-task-id]');
     if (!card) return;
@@ -974,8 +1331,21 @@ function bind(): void {
   });
 }
 
+function registerServiceWorker(): void {
+  if (!('serviceWorker' in navigator)) return;
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register(serviceWorkerHref(window.location.href)).catch((error) => {
+      console.warn('The offline copy could not be registered.', error);
+    });
+  });
+}
+
 bind();
 initTheme();
 loadLocal();
 renderChrome();
+window.matchMedia('print').addEventListener('change', () => renderPrintBriefingIfNeeded());
+window.addEventListener('beforeprint', () => renderPrintBriefingIfNeeded());
+registerServiceWorker();
 void initFirebase(false);
