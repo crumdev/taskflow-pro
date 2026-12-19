@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'teacher';
+export type Role = 'admin' | 'faculty';
 export type TaskStatus = 'todo' | 'inprogress' | 'done';
 export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 export type Recurrence = 'none' | 'weekly' | 'monthly' | 'quarterly';
@@ -35,12 +35,15 @@ export interface Project {
   color: string;
 }
 
+export type MembershipStatus = 'pending' | 'approved' | 'denied';
+
 export interface Member {
   uid: string;
   name: string;
   email: string;
   photoURL: string;
   role: Role;
+  status?: MembershipStatus;
 }
 
 export interface FilterInput {

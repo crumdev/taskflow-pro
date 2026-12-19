@@ -28,10 +28,10 @@ export function isLastAdmin(members: readonly Member[], uid: string): boolean {
 }
 
 function isRole(value: string): value is Role {
-  return value === 'admin' || value === 'teacher';
+  return value === 'admin' || value === 'faculty';
 }
 
-/** Apply an admin role change. Teachers cannot change roles. The last admin cannot be demoted. */
+/** Apply an admin role change. Faculty cannot change roles. The last admin cannot be demoted. */
 export function applyRoleChange(input: {
   actorRole: Role;
   members: readonly Member[];
@@ -42,7 +42,7 @@ export function applyRoleChange(input: {
     return { ok: false, reason: 'forbidden', message: 'Only an admin can change staff roles.' };
   }
   if (!isRole(input.nextRole)) {
-    return { ok: false, reason: 'invalid-role', message: 'Roles are admin or teacher.' };
+    return { ok: false, reason: 'invalid-role', message: 'Roles are admin or faculty.' };
   }
   const target = input.members.find((member) => member.uid === input.targetUid);
   if (!target) {
@@ -51,7 +51,7 @@ export function applyRoleChange(input: {
   if (target.role === input.nextRole) {
     return { ok: true, members: [...input.members], adminUids: adminUidsFromMembers(input.members) };
   }
-  if (target.role === 'admin' && input.nextRole === 'teacher' && isLastAdmin(input.members, target.uid)) {
+  if (target.role === 'admin' && input.nextRole === 'faculty' && isLastAdmin(input.members, target.uid)) {
     return { ok: false, reason: 'last-admin', message: LAST_ADMIN_MESSAGE };
   }
   const members = input.members.map((member) =>

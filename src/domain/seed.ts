@@ -10,10 +10,10 @@ export function createSeed(todayISO: string): { projects: Project[]; members: Me
     { id: 'dept-facilities', name: 'Facilities & Safety', color: '#0ea5e9' },
   ];
   const members: Member[] = [
-    { uid: 'staff-sarah', name: 'Sarah Jenkins (Principal)', email: 's.jenkins@oakridge.edu', photoURL: '', role: 'admin' },
-    { uid: 'staff-marcus', name: 'Marcus Rivera (Dept Chair)', email: 'm.rivera@oakridge.edu', photoURL: '', role: 'teacher' },
-    { uid: 'staff-elena', name: 'Elena Rostova (IEP Coord)', email: 'e.rostova@oakridge.edu', photoURL: '', role: 'teacher' },
-    { uid: 'staff-david', name: 'David Kim (Facilities)', email: 'd.kim@oakridge.edu', photoURL: '', role: 'teacher' },
+    { uid: 'staff-sarah', name: 'Sarah Jenkins (Principal)', email: 's.jenkins@oakridge.edu', photoURL: '', role: 'admin', status: 'approved' },
+    { uid: 'staff-marcus', name: 'Marcus Rivera (Dept Chair)', email: 'm.rivera@oakridge.edu', photoURL: '', role: 'faculty', status: 'approved' },
+    { uid: 'staff-elena', name: 'Elena Rostova (IEP Coord)', email: 'e.rostova@oakridge.edu', photoURL: '', role: 'faculty', status: 'approved' },
+    { uid: 'staff-david', name: 'David Kim (Facilities)', email: 'd.kim@oakridge.edu', photoURL: '', role: 'faculty', status: 'approved' },
   ];
   const tasks: Task[] = [
     {

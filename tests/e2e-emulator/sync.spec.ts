@@ -57,7 +57,11 @@ async function connectAndSignIn(page: Page, email: string, password: string) {
     if (!signIn) throw new Error('emulator sign-in hook missing');
     await signIn(nextEmail, nextPassword);
   }, { email, password });
-  await expect(page.locator('#header-auth-container')).toContainText(email.split('@')[0], { timeout: 15_000 });
+  await expect.poll(async () => {
+    const pending = await page.getByRole('heading', { name: 'Waiting for an admin to approve you' }).isVisible().catch(() => false);
+    const header = await page.locator('#header-auth-container').textContent();
+    return pending || Boolean(header?.includes(email.split('@')[0]));
+  }, { timeout: 15_000 }).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page.locator('#sync-modal')).toBeHidden();
 }
@@ -76,7 +80,9 @@ test('two signed-in windows sync a new task through the Firestore emulator', asy
   await connectAndSignIn(teacherPage, 'terry@yourschool.org', password);
 
   await expect(adminPage.locator('#header-auth-container')).toContainText('Admin');
-  await expect(teacherPage.locator('#header-auth-container')).toContainText('Teacher');
+  await expect(teacherPage.getByRole('heading', { name: 'Waiting for an admin to approve you' })).toBeVisible({ timeout: 15_000 });
+  await adminPage.getByRole('button', { name: 'Approve terry as Faculty' }).click();
+  await expect(teacherPage.locator('#header-auth-container')).toContainText('Faculty', { timeout: 15_000 });
 
   const title = `Sync check ${Date.now()}`;
   await adminPage.locator('#quick-add-title').fill(title);

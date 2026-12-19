@@ -1,4 +1,6 @@
 import { safeCssColor } from './escape';
+import { membershipStatus } from './access';
+import { normalizeRole } from './roles';
 import type { Member, Priority, Project, Recurrence, Role, Task, TaskStatus } from './types';
 
 const STATUSES = new Set<TaskStatus>(['todo', 'inprogress', 'done']);
@@ -14,7 +16,7 @@ function oneOf<T extends string>(value: unknown, allowed: Set<T>, fallback: T): 
 }
 
 function asRole(value: unknown): Role {
-  return value === 'admin' ? 'admin' : 'teacher';
+  return normalizeRole(value);
 }
 
 /** Rebuild a task with only the fields the board stores. */
@@ -62,7 +64,7 @@ export function sanitizeProject(input: unknown): Project | null {
   };
 }
 
-/** Rebuild a staff member. Any role other than admin is stored as teacher. */
+/** Rebuild a staff member. Legacy `teacher` and any other non-admin role become faculty. */
 export function sanitizeMember(input: unknown): Member | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
@@ -73,6 +75,7 @@ export function sanitizeMember(input: unknown): Member | null {
     email: asString(raw.email),
     photoURL: asString(raw.photoURL),
     role: asRole(raw.role),
+    status: membershipStatus(raw),
   };
 }
 

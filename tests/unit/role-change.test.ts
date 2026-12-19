@@ -20,7 +20,7 @@ const marcus: Member = {
   name: 'Marcus Rivera (Dept Chair)',
   email: 'm.rivera@oakridge.edu',
   photoURL: '',
-  role: 'teacher',
+  role: 'faculty',
 };
 
 const elena: Member = {
@@ -28,11 +28,11 @@ const elena: Member = {
   name: 'Elena Rostova (IEP Coord)',
   email: 'e.rostova@oakridge.edu',
   photoURL: '',
-  role: 'teacher',
+  role: 'faculty',
 };
 
 describe('applyRoleChange', () => {
-  it('lets an admin promote a teacher and records the new admin uid', () => {
+  it('lets an admin promote a faculty member and records the new admin uid', () => {
     const result = applyRoleChange({
       actorRole: 'admin',
       members: [sarah, marcus, elena],
@@ -58,17 +58,17 @@ describe('applyRoleChange', () => {
       actorRole: 'admin',
       members: promoted.members,
       targetUid: 'staff-sarah',
-      nextRole: 'teacher',
+      nextRole: 'faculty',
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.members.find((member) => member.uid === 'staff-sarah')?.role).toBe('teacher');
+    expect(result.members.find((member) => member.uid === 'staff-sarah')?.role).toBe('faculty');
     expect(result.adminUids).toEqual(['staff-marcus']);
   });
 
-  it('blocks a teacher from changing anyone\'s role', () => {
+  it('blocks faculty from changing anyone\'s role', () => {
     const result = applyRoleChange({
-      actorRole: 'teacher',
+      actorRole: 'faculty',
       members: [sarah, marcus],
       targetUid: 'staff-marcus',
       nextRole: 'admin',
@@ -85,7 +85,7 @@ describe('applyRoleChange', () => {
       actorRole: 'admin',
       members: [sarah, marcus],
       targetUid: 'staff-sarah',
-      nextRole: 'teacher',
+      nextRole: 'faculty',
     });
     expect(result).toEqual({
       ok: false,
@@ -101,7 +101,7 @@ describe('applyRoleChange', () => {
       actorRole: 'admin',
       members,
       targetUid: 'staff-marcus',
-      nextRole: 'teacher',
+      nextRole: 'faculty',
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -109,18 +109,18 @@ describe('applyRoleChange', () => {
     expect(result.adminUids).toEqual(['staff-sarah']);
   });
 
-  it('rejects a missing staff member and a role outside admin or teacher', () => {
+  it('rejects a missing staff member and a role outside admin or faculty', () => {
     expect(applyRoleChange({
       actorRole: 'admin',
       members: [sarah, marcus],
       targetUid: 'missing',
-      nextRole: 'teacher',
+      nextRole: 'faculty',
     }).ok).toBe(false);
     expect(applyRoleChange({
       actorRole: 'admin',
       members: [sarah, marcus],
       targetUid: 'staff-marcus',
-      nextRole: 'parent' as 'teacher',
+      nextRole: 'parent' as 'faculty',
     }).ok).toBe(false);
   });
 });

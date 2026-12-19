@@ -66,6 +66,24 @@ export function renderProjectNav(projects: Project[], tasks: Task[], activeId: s
   }).join('');
 }
 
+export function renderAccessRequests(members: Member[]): string {
+  const pending = members.filter((member) => member.status === 'pending');
+  if (pending.length === 0) return '<p class="px-2 text-xs text-slate-700 dark:text-slate-200">No pending requests.</p>';
+  return pending.map((member) => {
+    const label = member.email.split('@')[0] || member.name;
+    return `
+      <div class="rounded-xl border border-slate-300 px-2 py-2 dark:border-slate-600">
+        <p class="text-sm font-semibold text-slate-900 dark:text-slate-50">${escapeHTML(member.name)}</p>
+        <p class="text-xs text-slate-700 dark:text-slate-200">${escapeHTML(member.email)}</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button type="button" data-action="approve-faculty" data-member-uid="${escapeHTML(member.uid)}" class="min-h-11 rounded-xl bg-indigo-700 px-3 text-xs font-semibold text-white">Approve ${escapeHTML(label)} as Faculty</button>
+          <button type="button" data-action="approve-admin" data-member-uid="${escapeHTML(member.uid)}" class="min-h-11 rounded-xl border border-slate-400 px-3 text-xs font-semibold">Approve ${escapeHTML(label)} as Admin</button>
+          <button type="button" data-action="deny-access" data-member-uid="${escapeHTML(member.uid)}" class="min-h-11 rounded-xl border border-rose-700 px-3 text-xs font-semibold text-rose-800 dark:text-rose-200">Deny ${escapeHTML(label)}</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
 export function renderStaffRoles(members: Member[], lastAdminUid: string | null): string {
   return members.map((member) => {
     const selectId = `role-select-${member.uid}`;
@@ -75,7 +93,7 @@ export function renderStaffRoles(members: Member[], lastAdminUid: string | null)
         <label for="${escapeHTML(selectId)}" class="block text-xs font-semibold text-slate-800 dark:text-slate-100">Role for ${escapeHTML(member.name)}</label>
         <select id="${escapeHTML(selectId)}" data-role-member="${escapeHTML(member.uid)}" class="mt-1 min-h-11 w-full rounded-xl border border-slate-400 bg-white px-2 text-sm dark:bg-surface-950" ${locked ? 'aria-describedby="staff-roles-status"' : ''}>
           <option value="admin" ${member.role === 'admin' ? 'selected' : ''}>Admin</option>
-          <option value="teacher" ${member.role === 'teacher' ? 'selected' : ''}>Teacher</option>
+          <option value="faculty" ${member.role === 'faculty' ? 'selected' : ''}>Faculty</option>
         </select>
       </div>`;
   }).join('');

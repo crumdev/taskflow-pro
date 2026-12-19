@@ -11,7 +11,16 @@
   <a href="#workspace-container" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">Skip to tasks</a>
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
 
-  <div class="flex min-h-screen">
+  <section id="access-gate" hidden class="min-h-screen flex items-center justify-center p-6">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-300 bg-white p-6 text-slate-950 dark:border-slate-700 dark:bg-surface-900 dark:text-slate-50">
+      <h1 id="access-gate-heading" class="text-xl font-bold">Waiting for an admin to approve you</h1>
+      <p id="access-gate-copy" class="mt-2 text-sm">Your sign-in worked. An admin has to approve this account before you can see the staff board.</p>
+      <button type="button" id="access-rerequest-btn" data-action="rerequest-access" hidden class="mt-4 min-h-11 rounded-xl bg-indigo-700 px-4 text-sm font-semibold text-white">Request access again</button>
+      <button type="button" data-action="sign-out" class="mt-4 min-h-11 rounded-xl border border-slate-400 px-4 text-sm font-semibold">Sign out</button>
+    </div>
+  </section>
+
+  <div id="app-shell" class="flex min-h-screen">
     <div id="sidebar-backdrop" class="fixed inset-0 z-30 bg-slate-950/60 hidden" data-action="close-sidebar"></div>
     <aside id="sidebar" class="fixed lg:static z-40 inset-y-0 left-0 w-72 bg-white dark:bg-surface-900 border-r border-slate-300 dark:border-slate-700 flex flex-col" aria-label="Workspace">
       <div class="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-700">
@@ -55,6 +64,21 @@
             <span id="staff-count-badge" class="text-xs text-slate-700 dark:text-slate-200">0</span>
           </div>
           <div id="staff-directory-list" class="mt-1 space-y-1"></div>
+        </div>
+        <div id="access-requests-panel" data-requires="admin">
+          <p class="px-2 text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Access requests</p>
+          <h2 class="sr-only">Access requests</h2>
+          <div id="access-requests-list" class="mt-1 space-y-2"></div>
+        </div>
+        <div id="auto-approve-panel" data-requires="admin" class="rounded-xl border border-slate-300 p-3 dark:border-slate-600">
+          <label class="flex items-center gap-2 text-sm font-semibold">
+            <input id="auto-approve-toggle" type="checkbox" class="min-h-11 min-w-11" />
+            Auto-approve a trusted email domain
+          </label>
+          <label for="trusted-domain-input" class="mt-2 block text-xs font-semibold">Trusted email domain</label>
+          <input id="trusted-domain-input" placeholder="yourschool.org" class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-white px-3 text-sm dark:bg-surface-950" />
+          <button type="button" data-action="save-auto-approve" class="mt-2 min-h-11 w-full rounded-xl bg-slate-800 px-3 text-sm font-semibold text-white">Save approval setting</button>
+          <p id="auto-approve-status" class="mt-2 text-xs" role="status"></p>
         </div>
         <div id="staff-roles-panel" data-requires="admin">
           <p class="px-2 text-xs font-bold uppercase text-slate-700 dark:text-slate-200">Staff roles</p>
@@ -286,7 +310,7 @@
           <div>
             <label for="allowed-domain-input" class="font-semibold">Allowed Google Workspace Domain</label>
             <input id="allowed-domain-input" placeholder="yourschool.org" class="mt-1 w-full min-h-11 rounded-xl border border-slate-400 bg-slate-50 px-3 dark:bg-surface-950" />
-            <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">When this is filled in, personal @gmail.com accounts are turned away.</p>
+            <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">This domain is only used if an admin turns on auto-approve. Personal accounts can still request access.</p>
           </div>
           <div>
             <label for="workspace-id-input" class="font-semibold">Shared School Workspace ID</label>
@@ -316,7 +340,7 @@
             <h3 class="text-xs font-bold uppercase text-indigo-800 dark:text-indigo-200">Firestore security rules</h3>
             <button type="button" data-action="copy-rules" class="min-h-11 rounded-lg px-3 text-xs font-semibold text-indigo-800 dark:text-indigo-200">Copy Rules</button>
           </div>
-          <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">An admin pastes these rules into Firebase, Firestore, Rules. Only signed-in staff from the school domain can read or write tasks.</p>
+          <p class="mt-1 text-xs text-slate-700 dark:text-slate-200">An admin pastes these rules into Firebase, Firestore, Rules. Pending and denied accounts cannot read or write the board.</p>
           <pre id="firestore-rules-code" tabindex="0" aria-label="Firestore security rules" class="mt-2 max-h-48 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-emerald-200"></pre>
         </div>
         <div class="flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">

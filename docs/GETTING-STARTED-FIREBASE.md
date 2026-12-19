@@ -4,7 +4,7 @@ This guide is for a school office, not for a software team. It puts TaskFlow on 
 
 You will click through the Firebase website. A tech helper at the school (or a patient colleague) runs three commands on a computer. Those steps are marked **Tech helper**.
 
-When you are done, staff open a web address that ends in `.web.app`, sign in with their school Google account, and see the same tasks.
+When you are done, staff open a web address that ends in `.web.app`, sign in with their school Google account, and see the same tasks. The same board can also be opened at `https://crumdev.github.io/taskflow-pro/`. That GitHub Pages copy starts in local demo mode until a Firebase config is pasted.
 
 ## What this costs
 
@@ -102,19 +102,7 @@ Leave phone-number sign-in off. It is not free.
    ```
 
 4. Open `.firebaserc` in a text editor. Replace `your-school-workspace` with the **Project ID** from step 1. Save.
-5. Open `firebase/firestore.rules`. Find this piece:
-
-   ```
-   .*@yourschool\\.org$
-   ```
-
-   Change `yourschool` to the school's email ending. Keep both backslashes before the dot. For Oakridge that line becomes:
-
-   ```
-   .*@oakridge\\.org$
-   ```
-
-   Save. This is the lock that says only school email addresses may read or write tasks.
+5. Leave `firebase/firestore.rules` as it is unless a tech helper is changing the approval rules. New sign-ins wait for an admin. The school domain is not hard-coded in that file anymore.
 
 6. In the terminal:
 
@@ -166,29 +154,30 @@ Still in the live site (`https://YOUR-PROJECT-ID.web.app`):
 8. Click **Save & Sign In with Google**.
 9. Choose the school Google account.
 
-**What success looks like:** The badge leaves Demo Mode. Your name shows in the header. You are the admin, because you are the first person to sign in. A personal `@gmail.com` account is turned away when the allowed domain is set.
+**What success looks like:** The badge leaves Demo Mode. Your name shows in the header. You are the admin, because you are the first person to sign in. A later account sees the waiting screen until an admin approves it.
 
 **If something else happens:**
 
 - The box still contains `AIzaSyYourApiKeyHere`. That is the blank template. Paste the real config from Project settings.
 - A message says this website address is not allowed, or the error mentions `unauthorized-domain`. In TaskFlow's setup window, copy the address shown there. In Firebase, go to **Authentication → Settings → Authorized domains**, click **Add domain**, and paste it. `localhost`, `YOUR-PROJECT-ID.web.app`, and `YOUR-PROJECT-ID.firebaseapp.com` should all be on the list. Then try sign-in again.
-- Firestore says **permission denied**. The rules were not published, or the domain in `firebase/firestore.rules` does not match the email you signed in with. Fix the rules file and run `npm run deploy` again.
+- Firestore says **permission denied**. The rules were not published, or this account is still waiting for approval. Publish the rules with `npm run deploy`, then ask an admin to approve the request.
 - Two staff members do not see the same tasks. Compare **Shared School Workspace ID** on both computers. They must match. Then sign out and back in.
 
-### How the domain lock works
+### How access works
 
-Firebase's Google button can *suggest* the school domain, but it does not fully block a personal Gmail account by itself. TaskFlow does that in two places:
+Any verified Google account can sign in and ask to join. The first person to open a fresh workspace becomes the **admin**. Every later person sees **Waiting for an admin to approve you** and cannot read or change tasks until an admin approves them.
 
-- The **Allowed Google Workspace Domain** box in the setup window. After sign-in, any email that does not end with `@that-domain` is signed back out.
-- The database rules in `firebase/firestore.rules`. Even if the page were changed, the database still refuses accounts outside that domain.
+An admin uses **Access requests** to approve someone as faculty, approve them as admin, or deny them. A denied person stays locked out. They can press **Request access again**, which puts them back in the pending list.
 
-Both places should name the same school domain.
+An admin can turn on **Auto-approve a trusted email domain** and enter the school domain. That setting starts off. When it is on, a verified school email becomes faculty without waiting. A personal account still waits for approval. The database checks the verified sign-in email, not a name typed on the page.
 
 ### Who is an admin
 
-The first person to sign in becomes the **admin**. Everyone who signs in after that starts as a **teacher**. Admins can delete departments and reset the workspace. Teachers can add and edit tasks. Both see the same staff task list.
+The first person to sign in becomes the **admin**. Approved faculty can add and edit tasks. Both see the same staff task list.
 
-An admin can change anyone's role, including their own, from **Staff roles** in the left-hand menu. A teacher does not see that menu. The last remaining admin cannot be changed to a teacher until someone else is an admin.
+An admin can change anyone's role, including their own, from **Staff roles** in the left-hand menu. Faculty do not see that menu. The last remaining admin cannot be changed to faculty until someone else is an admin.
+
+If this workspace was published earlier, some staff may still be stored as `teacher`. TaskFlow treats that value as faculty, so those people can still sign in and use the board. After they sign in, their stored role is rewritten to `faculty`.
 
 TaskFlow is a staff to-do board: schedules, drills, orders, and the work the office shares.
 
@@ -211,11 +200,12 @@ Stop the local site with Ctrl+C in the terminal.
 
 - [ ] Project plan says Spark, and no card is on file.
 - [ ] The `.web.app` address opens TaskFlow.
-- [ ] You can sign in with your school account.
-- [ ] A personal Gmail account is refused.
-- [ ] A second school account, using the same workspace id, sees a task you add.
-- [ ] That second account is a teacher: they can add a task, and they cannot delete a department.
-- [ ] An admin can promote that teacher from **Staff roles**, and the last admin cannot be demoted.
+- [ ] You can sign in with your school account, and the first account is the admin.
+- [ ] A later account sees the waiting screen until an admin approves it.
+- [ ] A personal Gmail account can request access and stays locked out until approved.
+- [ ] After approval, a second account using the same workspace id sees a task you add.
+- [ ] That second account is faculty: they can add a task, and they cannot delete a department.
+- [ ] An admin can promote that faculty member from **Staff roles**, and the last admin cannot be demoted.
 - [ ] After one visit, the `.web.app` address still opens with the network turned off.
 - [ ] A task with a due date can be added to Google Calendar and downloaded as `.ics`.
 - [ ] Print preview shows the current filter as a department briefing.

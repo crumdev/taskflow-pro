@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open the local address the terminal prints. Sample departments and tasks load in the browser. **Demo Mode → Preview Staff Sign-In** lets you try an admin or a teacher without Google.
+Open the local address the terminal prints. Sample departments and tasks load in the browser. **Demo Mode → Preview Staff Sign-In** lets you try an admin or a faculty member without Google.
 
 ```bash
 npm test
@@ -37,7 +37,7 @@ Publishes the HTML file, `sw.js`, and `firebase/firestore.rules` to the Firebase
 
 TypeScript in `src/` is the source. Vite bundles the board into one self-contained HTML file so a school can host it without a Node server. `sw.js` sits beside that file so the board can open offline after the first visit. Tailwind is built into the HTML file. The Firebase SDK is downloaded only after someone pastes their own web config, so the repo does not contain a real API key.
 
-Roles are admin and teacher. Admins can delete departments, reset the workspace, and change staff roles. The last admin cannot be demoted. The same split is in the Firestore rules. Why those choices were made is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
+Roles are admin and faculty. Admins can delete departments, reset the workspace, and change staff roles. The last admin cannot be demoted. The same split is in the Firestore rules. A member saved earlier as `teacher` is treated as faculty. Why those choices were made is in [docs/adr/0001-school-staff-workspace.md](docs/adr/0001-school-staff-workspace.md).
 
 This board is for staff tasks and to-dos.
 
@@ -52,14 +52,17 @@ This board is for staff tasks and to-dos.
 
 Browser tests live in `tests/` with their own `package.json`. GitHub Actions runs the fast suite and the emulator suite on pull requests (`.github/workflows/test.yml`). The emulator job needs Java 21. Publishing from GitHub is optional (`.github/workflows/deploy-firebase.yml`). The normal publish path is `npm run deploy` from a school computer.
 
+A push to `master` also publishes the same `index.html` and `sw.js` to GitHub Pages (`.github/workflows/pages.yml`). The project site is `https://crumdev.github.io/taskflow-pro/`. That copy opens in local demo mode until someone pastes a Firebase config. The service worker is registered under `/taskflow-pro/`, so offline open still works on that subpath.
+
 ## Check by hand each release
 
 The emulator cannot finish a real Google sign-in. After `npm run deploy`, open the live `.web.app` site and confirm:
 
-- [ ] A school Google account can sign in.
-- [ ] A personal `@gmail.com` account is refused when the allowed domain is set.
-- [ ] The first school account is the admin, and a later account starts as a teacher.
-- [ ] An admin can promote that teacher, and the last remaining admin cannot be demoted.
+- [ ] The first Google account to open a fresh workspace becomes the admin.
+- [ ] A later account, including a personal `@gmail.com` account, sees “Waiting for an admin to approve you” and cannot open the board.
+- [ ] An admin can approve that request as faculty or admin, or deny it. A denied person can request access again.
+- [ ] Auto-approve is off until an admin turns it on for a trusted domain. A matching school email then skips the queue. A personal account still waits.
+- [ ] An admin can promote a faculty member, and the last remaining admin cannot be demoted.
 - [ ] A task added in one window appears in a second signed-in window.
 - [ ] After one visit, the site still opens with the network turned off.
 - [ ] A task with a due date can be added to Google Calendar and downloaded as `.ics`.

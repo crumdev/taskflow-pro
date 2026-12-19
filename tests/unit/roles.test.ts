@@ -8,6 +8,7 @@ import {
   canResetWorkspace,
   effectiveRole,
   initialMemberRole,
+  normalizeRole,
 } from '../../src/domain/roles';
 
 describe('role permissions', () => {
@@ -15,29 +16,36 @@ describe('role permissions', () => {
     expect(canDeleteDepartment('admin')).toBe(true);
     expect(canResetWorkspace('admin')).toBe(true);
     expect(canManageRoles('admin')).toBe(true);
-    expect(canDeleteDepartment('teacher')).toBe(false);
-    expect(canResetWorkspace('teacher')).toBe(false);
-    expect(canManageRoles('teacher')).toBe(false);
+    expect(canDeleteDepartment('faculty')).toBe(false);
+    expect(canResetWorkspace('faculty')).toBe(false);
+    expect(canManageRoles('faculty')).toBe(false);
   });
 
-  it('lets admins and teachers edit the shared board', () => {
+  it('lets admins and faculty edit the shared board', () => {
     expect(canEditTasks('admin')).toBe(true);
-    expect(canEditTasks('teacher')).toBe(true);
+    expect(canEditTasks('faculty')).toBe(true);
     expect(canCreateDepartment('admin')).toBe(true);
-    expect(canCreateDepartment('teacher')).toBe(true);
+    expect(canCreateDepartment('faculty')).toBe(true);
     expect(canDeleteTask('admin')).toBe(true);
-    expect(canDeleteTask('teacher')).toBe(true);
+    expect(canDeleteTask('faculty')).toBe(true);
   });
 
   it('treats a signed-out local demo as an admin at the keyboard', () => {
     expect(effectiveRole(null)).toBe('admin');
     expect(effectiveRole(undefined)).toBe('admin');
-    expect(effectiveRole('teacher')).toBe('teacher');
+    expect(effectiveRole('faculty')).toBe('faculty');
   });
 
-  it('makes the first listed admin an admin and everyone else a teacher', () => {
+  it('makes the first listed admin an admin and everyone else faculty', () => {
     expect(initialMemberRole('u1', ['u1'])).toBe('admin');
-    expect(initialMemberRole('u2', ['u1'])).toBe('teacher');
-    expect(initialMemberRole('u2', [])).toBe('teacher');
+    expect(initialMemberRole('u2', ['u1'])).toBe('faculty');
+    expect(initialMemberRole('u2', [])).toBe('faculty');
+  });
+
+  it('treats a legacy teacher value as faculty', () => {
+    expect(normalizeRole('teacher')).toBe('faculty');
+    expect(normalizeRole('faculty')).toBe('faculty');
+    expect(normalizeRole('admin')).toBe('admin');
+    expect(normalizeRole('parent')).toBe('faculty');
   });
 });
