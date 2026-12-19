@@ -55,6 +55,8 @@ describe('googleCalendarUrl', () => {
 describe('buildIcsCalendar', () => {
   it('writes a one-time all-day VEVENT with escaped text and CRLF lines', () => {
     const ics = buildIcsCalendar(dueTask, { stamp: '20261219T120000Z' });
+    expect(ics).toBeTruthy();
+    if (!ics) throw new Error('expected an ICS calendar');
     expect(ics).toContain('BEGIN:VCALENDAR\r\n');
     expect(ics).toContain('VERSION:2.0\r\n');
     expect(ics).toContain('BEGIN:VEVENT\r\n');

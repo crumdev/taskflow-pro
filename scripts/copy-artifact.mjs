@@ -8,4 +8,11 @@ if (!existsSync(source)) {
 
 copyFileSync(source, 'taskflow-pro.html');
 copyFileSync(source, 'index.html');
-console.log('Wrote taskflow-pro.html and index.html');
+
+const worker = 'dist/sw.js';
+if (!existsSync(worker)) {
+  console.error('dist/sw.js is missing. Run the service worker build first.');
+  process.exit(1);
+}
+copyFileSync(worker, 'sw.js');
+console.log('Wrote taskflow-pro.html, index.html, and sw.js');

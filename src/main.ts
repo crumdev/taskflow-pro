@@ -1093,10 +1093,21 @@ function bind(): void {
   });
 }
 
+function registerServiceWorker(): void {
+  if (!('serviceWorker' in navigator)) return;
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('./sw.js').catch((error) => {
+      console.warn('The offline copy could not be registered.', error);
+    });
+  });
+}
+
 bind();
 initTheme();
 loadLocal();
 renderChrome();
 window.matchMedia('print').addEventListener('change', () => renderPrintBriefingIfNeeded());
 window.addEventListener('beforeprint', () => renderPrintBriefingIfNeeded());
+registerServiceWorker();
 void initFirebase(false);

@@ -7,8 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/copy-artifact.mjs",
+    "dev": "node scripts/build-sw.mjs && vite",
+    "build": "vite build && node scripts/build-sw.mjs && node scripts/copy-artifact.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
